@@ -56,3 +56,15 @@ test("providerOptions.encoding accepts only the values OpenCode supports", () =>
   expect(parse("br").success).toBe(false)
   expect(EndpointConfigSchema.parse(endpoint).providerOptions).toBeUndefined()
 })
+
+test("providerOptions.cacheTTL accepts only durations", () => {
+  const parse = (cacheTTL: unknown) =>
+    EndpointConfigSchema.safeParse({ ...endpoint, providerOptions: { cacheTTL } })
+  expect(parse("5m").success).toBe(true)
+  expect(parse("1h").success).toBe(true)
+  expect(parse("300ms").success).toBe(true)
+  expect(parse("1.5h").success).toBe(false)
+  expect(parse("5").success).toBe(false)
+  expect(parse("5 m").success).toBe(false)
+  expect(parse(300).success).toBe(false)
+})

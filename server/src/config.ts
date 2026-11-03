@@ -32,6 +32,9 @@ const ProviderOptionsSchema = z.object({
   setCacheKey: z.boolean().optional(),
   // Compression of JSON request bodies (OpenCode v2.1+). Only for gateways known to decode it.
   encoding: z.enum(["zstd", "gzip", "none"]).optional(),
+  // Prompt-cache lifetime (OpenCode v2.2+), sent as given; OpenAI-route models without breakpoints get
+  // prompt_cache_retention/prompt_cache_options, which older OpenAI models reject.
+  cacheTTL: z.string().regex(/^\d+(ms|s|m|h|d)$/, "Invalid duration").optional(),
 })
 
 // Endpoint configuration schema

@@ -5,6 +5,7 @@ type AnyRecord = Record<string, any>
 
 // Not `anthropic-compatible`: OpenCode binaries before v2.1 did not bundle it, and plugins can only load bundled packages.
 export const ANTHROPIC_PACKAGE = "@opencode/ai/providers/anthropic"
+export const IMAGES_PACKAGE = "@opencode/ai/providers/openai-compatible/images"
 
 const ADAPTIVE_THINKING = { type: "adaptive", display: "summarized" }
 const ANTHROPIC_OUTPUT_TOKEN_MAX = 32_000
@@ -12,6 +13,8 @@ const MIN_THINKING_BUDGET = 1_024
 
 export interface ModelOptions {
   enabled: boolean
+  /** Image-generation model: OpenCode serves it through its image tool instead of the chat picker. */
+  image?: boolean
   /** Use the Anthropic-native Messages route for this model. */
   anthropic: boolean
   /**
@@ -25,6 +28,8 @@ export interface ModelOptions {
 
 /** Convert a LiteLLM-derived model entry (see build.ts) into a V2 `Model.Info`. */
 export function toModelInfo(providerKey: string, entry: AnyRecord, options: ModelOptions): Model.Info {
+  const image = options.image === true
+  const anthropic = options.anthropic && !image
   const id = entry.id as Model.ID
   const cost = entry.cost as AnyRecord | undefined
   const tier = cost?.context_over_200k as AnyRecord | undefined
@@ -41,7 +46,9 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
     modelID: id,
     providerID: providerKey as Provider.ID,
     name: entry.name ?? entry.id,
-    ...(options.anthropic
+    ...(image
+      ? { type: "image", package: IMAGES_PACKAGE }
+      : anthropic
       ? {
           package: ANTHROPIC_PACKAGE,
           ...(options.providerSetsCacheKey ? { compatibility: { supportsPromptCacheKey: false } } : {}),
@@ -52,9 +59,11 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
     capabilities: {
       tools: entry.tool_call === true,
       input: entry.modalities?.input ?? ["text"],
-      output: entry.modalities?.output ?? ["text"],
+      output: image ? ["image"] : (entry.modalities?.output ?? ["text"]),
     },
-    variants: options.anthropic
+    variants: image
+      ? []
+      : anthropic
       ? anthropicVariants(entry.thinking, limit.output)
       : Object.keys(entry.variants ?? {}).map((effort) => ({
           id: effort as Model.VariantID,

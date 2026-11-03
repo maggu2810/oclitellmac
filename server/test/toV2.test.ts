@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { buildModelEntry } from "../src/build"
-import { ANTHROPIC_PACKAGE, toModelInfo } from "../src/toV2"
+import { ANTHROPIC_PACKAGE, IMAGES_PACKAGE, toModelInfo } from "../src/toV2"
 
 const hub = { model_group: "claude-sonnet-5", supports_function_calling: true }
 const info = {
@@ -92,4 +92,35 @@ test("cache breakpoints do not change Anthropic-route models", () => {
 
 test("models without cache breakpoints get no cache format", () => {
   expect(toModelInfo("p", entry, { enabled: true, anthropic: false }).compatibility).toBeUndefined()
+})
+
+const imageEntry = buildModelEntry(
+  { model_group: "gpt-image-2", supports_vision: true },
+  { supports_reasoning_efforts: ["low", "high"] },
+  "image_generation",
+)
+
+test("image models use the bundled images package and produce images", () => {
+  const model = toModelInfo("p", imageEntry, { enabled: true, image: true, anthropic: false, cacheBreakpoints: true })
+  expect(model.type).toBe("image")
+  expect(model.package).toBe(IMAGES_PACKAGE)
+  expect(IMAGES_PACKAGE).toBe("@opencode/ai/providers/openai-compatible/images")
+  expect(model.compatibility).toBeUndefined()
+  expect(model.variants).toEqual([])
+  expect(model.capabilities.output).toEqual(["image"])
+  expect(model.capabilities.input).toEqual(imageEntry.modalities.input)
+})
+
+test("image models matching anthropicModels still use the images package", () => {
+  const claudeImage = buildModelEntry({ model_group: "claude-image" }, {}, "image_generation")
+  const model = toModelInfo("p", claudeImage, { enabled: false, image: true, anthropic: true, providerSetsCacheKey: true })
+  expect(model.type).toBe("image")
+  expect(model.package).toBe(IMAGES_PACKAGE)
+  expect(model.compatibility).toBeUndefined()
+  expect(model.variants).toEqual([])
+  expect(model.enabled).toBe(false)
+})
+
+test("chat models have no type", () => {
+  expect(toModelInfo("p", entry, { enabled: true, anthropic: true }).type).toBeUndefined()
 })

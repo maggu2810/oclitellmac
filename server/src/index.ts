@@ -2,7 +2,7 @@ import type { Model, Plugin, Provider } from "@opencode/plugin"
 import path from "path"
 import { loadConfig, getConfigPath } from "./config"
 import { getStateDir } from "./paths"
-import { toModelInfo } from "./toV2"
+import { ANTHROPIC_PACKAGE, toModelInfo } from "./toV2"
 import { matchesAny } from "./match"
 import { firstDivergence, summarizeRequest } from "./diagnostics"
 import { randomUUID } from "crypto"
@@ -134,7 +134,7 @@ export default {
       )
       const disabled = new Set(buildBlacklist(categories, enabledCategories).map(([modelId]) => modelId))
       const name = endpoint.providerName ?? formatProviderName(endpoint.providerKey)
-      const { setCacheKey, ...settingsOptions } = endpoint.providerOptions ?? {}
+      const { setCacheKey, cacheTTL, ...settingsOptions } = endpoint.providerOptions ?? {}
 
       return {
         name,
@@ -149,12 +149,14 @@ export default {
               baseURL: `${endpoint.baseUrl.replace(/\/v1\/?$/, "").replace(/\/$/, "")}/v1`,
               apiKey: endpoint.apiKey,
               ...settingsOptions,
+              ...(cacheTTL ? { cache: { ttl: cacheTTL as Provider.CacheTTL } } : {}),
             },
             ...(setCacheKey ? { compatibility: { supportsPromptCacheKey: true } } : {}),
           },
           models: Object.values(models).map((entry) =>
             toModelInfo(endpoint.providerKey, entry, {
               enabled: !disabled.has(entry.id),
+              image: categories.get(entry.id) === "image_generation",
               anthropic: matchesAny(entry.id, endpoint.anthropicModels),
               providerSetsCacheKey: setCacheKey,
               cacheBreakpoints: matchesAny(entry.id, endpoint.cacheBreakpointModels),
@@ -176,7 +178,7 @@ export default {
     log(`Provider injection complete: ${entries.length}/${config.endpoints.length} endpoints`)
     entries.forEach((entry) =>
       log(
-        `${entry.info.id}: ${entry.models.filter((model) => model.package).length}/${entry.models.length} models use the Anthropic route`,
+        `${entry.info.id}: ${entry.models.filter((model) => model.package === ANTHROPIC_PACKAGE).length}/${entry.models.length} models use the Anthropic route`,
       ),
     )
 
