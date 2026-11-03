@@ -26,8 +26,8 @@ const { createSolidTransformPlugin } = await import("@opentui/solid/bun-plugin")
 //   Binary resolves at runtime → ensures single shared instance (critical for RendererContext).
 //
 // Version pinning requirement:
-// - @opentui/* packages in devDependencies are pinned to match the OpenCode binary version (0.5.14).
-// - Check repos/opencode/package.json catalog for the current version.
+// - @opentui/* packages in devDependencies must match the @opentui/* version in the catalog
+//   of repos/opencode/package.json (the version the OpenCode binary ships).
 // - Mismatched versions cause registerEnvVar() conflicts or RendererContext isolation.
 const external = [
   ...new Set([
