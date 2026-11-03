@@ -64,17 +64,24 @@ For a local path in config:
   path must be a directory".
 - Relative paths (`./`, `../`) resolve against the directory of the config file;
   `file://` URLs are accepted.
-- V2 resolves `<dir>/server` (then `<dir>/index`) and `<dir>/tui` on the
-  filesystem, like a bundler (for example `server.js`, `tui.js`).
-  `package.json` `exports` is not consulted.
-- oclitellmac builds to `dist/server.js` and `dist/tui.js` (`bun run build`), so
-  register the absolute path of the `dist/` directory, not the project root.
+- Since OpenCode 2.2, a directory whose `package.json` has a `name` and an
+  `exports` map is resolved through `exports`, like a published package.
+- Otherwise (and always before 2.2) OpenCode resolves `<dir>/server` (then
+  `<dir>/index`) and `<dir>/tui` on the filesystem, like a bundler (for example
+  `server.js`, `tui.js`).
+- OpenCode neither builds a local plugin nor installs its dependencies. The
+  resolved files must exist ("Plugin entrypoint not found" otherwise) and are
+  loaded as they are. Dependencies resolve from the plugin's own `node_modules`
+  (`bun install`). Local plugin files are watched, so a rebuild reloads the plugin.
+- oclitellmac builds to `dist/server.js` and `dist/tui.js` (`bun run build`) and
+  maps them in `exports`. Register the project root on OpenCode 2.2 or later, and
+  the `dist/` directory on older versions.
 
 Example:
 
 ```json
 {
-  "plugin": ["/abs/path/to/oclitellmac/dist"]
+  "plugin": ["/abs/path/to/oclitellmac"]
 }
 ```
 

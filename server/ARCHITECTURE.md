@@ -146,7 +146,8 @@ For each endpoint the plugin registers one provider and its models.
     baseURL: "https://gateway.com/v1",                // baseUrl with a single /v1
     apiKey: "sk-...",
     // From endpoint.providerOptions (setCacheKey goes into compatibility below):
-    // timeout, chunkTimeout, headerTimeout (milliseconds), encoding
+    // timeout, chunkTimeout, headerTimeout (milliseconds), encoding,
+    // cache: { ttl }                                 // from providerOptions.cacheTTL
   },
   compatibility: { supportsPromptCacheKey: true }     // only with providerOptions.setCacheKey
 }
@@ -159,6 +160,8 @@ For each endpoint the plugin registers one provider and its models.
   id: "claude-sonnet-5", modelID: "claude-sonnet-5", providerID: "my-litellm",
   name: "claude-sonnet-5",
   package: "@opencode/ai/providers/anthropic",   // Claude models only
+  // image_generation models (when enabled): type: "image",
+  //   package: "@opencode/ai/providers/openai-compatible/images", output: ["image"], no variants
   capabilities: { tools, input: [...], output: [...] },
   cost: [{ input, output, cache: { read, write } }],        // USD per million tokens
   limit: { context, input, output },

@@ -81,14 +81,10 @@ nano ~/.config/oclitellmac/server.json
 
 See [CONFIGURATION.md](../docs/CONFIGURATION.md) for the full field
 reference, including optional `enabledCategories`, `enableAllCategories`,
-`providerOptions` (timeout/chunkTimeout/headerTimeout/encoding/setCacheKey), and
+`providerOptions` (timeout/chunkTimeout/headerTimeout/encoding/setCacheKey/cacheTTL), and
 `anthropicModels`.
 
 ### 3. Add Plugin to OpenCode
-
-```bash
-opencode plugin add /path/to/plugins/oclitellmac
-```
 
 When registering the plugin in the OpenCode configuration, [read here](../docs/INSTALL.md).
 
@@ -279,7 +275,7 @@ OpenCode/models.dev convention), not LiteLLM's raw USD-per-token value — see
 | `enabled` | boolean | ❌ | Default: `true`. Whether to load this endpoint |
 | `enabledCategories` | string[] | ❌ | Non-chat model categories to enable |
 | `enableAllCategories` | boolean | ❌ | Default: `false`. Enable all non-chat models |
-| `providerOptions` | object | ❌ | Forwarded into `options`: `timeout`, `chunkTimeout`, `headerTimeout`, `setCacheKey` |
+| `providerOptions` | object | ❌ | Provider settings: `timeout`, `chunkTimeout`, `headerTimeout`, `encoding`, `setCacheKey`, `cacheTTL` |
 | `anthropicModels` | string[] | ❌ | Default: `["claude-*"]`. Model ID patterns routed to the Anthropic-native route |
 
 ### Global Options

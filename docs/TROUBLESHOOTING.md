@@ -370,9 +370,9 @@ This guide covers common issues when using the oclitellmac plugin.
 
 ### Plugin silently not loading from a local path
 
-**Cause:** The configured path points at the project root. For a local path OpenCode resolves `<dir>/server` and `<dir>/tui` on the filesystem and ignores `package.json` `exports`; the root has no such files.
+**Cause:** Either `dist/` has not been built (OpenCode does not build local plugins; the error is "Plugin entrypoint not found"), or the configured path is the project root on OpenCode before 2.2, which ignores `package.json` `exports` for local paths.
 
-**Fix:** Run `bun run build` and register the absolute path of the `dist/` directory. See [read here](opencode-plugin-cli.md) when you need the local-path rules.
+**Fix:** Run `bun run build`. On OpenCode before 2.2, register the absolute path of the `dist/` directory instead of the root. When you need the local-path rules, [read here](opencode-plugin-cli.md).
 
 ---
 

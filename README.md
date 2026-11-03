@@ -18,6 +18,7 @@ The plugin combines server and TUI functionality: the server plugin fetches mode
 - 🎯 **Smart model filtering** - Blacklists non-chat models by default
 - 💾 **Smart caching** - Falls back to cached data if endpoints are unreachable
 - 🤖 **Anthropic-native route** - Claude models use the Anthropic route by default (`anthropicModels`)
+- 🖼️ **Image generation** - Enabled `image_generation` models power OpenCode's `image_generate` tool (OpenCode 2.2+)
 - 💰 **Budget tracking** - Monitors usage via `/key/info` endpoint
 
 ### TUI Plugin

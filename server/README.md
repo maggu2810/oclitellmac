@@ -134,6 +134,7 @@ Maps LiteLLM API fields to the model entry structure:
   - Category is NOT in `enabledCategories`
 - Stable ordering (by category, then by model ID)
 - `index.ts` registers the selected models with `enabled: false`; V2 has no provider blacklist
+- Enabled `image_generation` models become image models (`type: "image"`, see `toV2.ts`)
 
 #### `transform.ts` - Pipeline Orchestration
 - `transformModels(hubEntries, infoMap)`: Main pipeline function

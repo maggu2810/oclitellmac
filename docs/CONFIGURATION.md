@@ -222,7 +222,8 @@ Default: `false` (only chat models enabled)
 #### `providerOptions` (optional)
 
 Timeout and encoding fields are forwarded into the provider's `settings`, alongside
-`baseURL` and `apiKey`. Timeouts are in milliseconds. `setCacheKey` is set once on
+`baseURL` and `apiKey`. Timeouts are in milliseconds. `cacheTTL` becomes the provider's
+`settings.cache.ttl`. `setCacheKey` is set once on
 the provider as `compatibility.supportsPromptCacheKey`, and models on the Anthropic route
 turn it off again.
 
@@ -231,7 +232,8 @@ turn it off again.
   "timeout": 600000,
   "chunkTimeout": 30000,
   "headerTimeout": 10000,
-  "setCacheKey": true
+  "setCacheKey": true,
+  "cacheTTL": "1h"
 }
 ```
 
@@ -242,6 +244,7 @@ turn it off again.
 | `headerTimeout` | number \| `false` | Timeout in milliseconds to wait for response headers. `false` disables it. OpenCode's default is 5 minutes. |
 | `encoding` | `"zstd"` \| `"gzip"` \| `"none"` | Compression of JSON request bodies (OpenCode v2.1+). Only set it for a gateway known to decode `Content-Encoding` on requests; otherwise requests fail. Unset sends plain JSON. |
 | `setCacheKey` | boolean | Send OpenAI's `prompt_cache_key` on OpenAI-compatible models. It has no effect on Anthropic prompt caching, and is ignored for models on the Anthropic route. |
+| `cacheTTL` | string | Prompt-cache lifetime such as `"5m"` or `"1h"` (`<number>` + `ms`, `s`, `m`, `h` or `d`; OpenCode v2.2+), sent as given. Unset uses the provider default. See [Prompt cache lifetime](#prompt-cache-lifetime). |
 
 All fields are optional and omitted from the generated provider config when
 not set.
@@ -309,10 +312,16 @@ Where the lifetime is decided:
 
 | Layer | Can change it? |
 |---|---|
-| Model, provider settings and `server.json` | No. The plugin has no TTL setting. |
-| OpenCode | Only through the `ttl` that its cache policy puts on a breakpoint. The default policy sets none (5 minutes), and OpenCode v2.0.24 exposes no config key for it. |
+| `server.json` | Yes, with `providerOptions.cacheTTL` (OpenCode v2.2+). It applies to every model of the endpoint; model variants cannot change it. |
+| OpenCode | Puts the provider's `cache.ttl` as `ttl` on each breakpoint. Without it the breakpoints have no `ttl` (5 minutes). |
 | LiteLLM | Yes, if whoever operates the gateway enables gateway-side injection. `litellm_settings.enable_anthropic_prompt_caching` with `anthropic_prompt_caching_ttl: "1h"` adds breakpoints for requests that have none. LiteLLM leaves requests that already carry `cache_control` alone, so it does not change what OpenCode sends. |
 | Anthropic | Defines the allowed values (5 minutes or 1 hour) and the prices. |
+
+On the Anthropic route and for `cacheBreakpointModels`, `cacheTTL` is the `ttl` of each
+`cache_control` marker; Anthropic accepts `"5m"` and `"1h"`. On the plain OpenAI-compatible
+route OpenCode sends `"24h"` as `prompt_cache_retention: "24h"` and any other value as
+`prompt_cache_options: { ttl }`. Older OpenAI models reject `prompt_cache_options` with a 400
+error, so set `cacheTTL` only for gateways and models that accept it.
 
 To see cache behavior in a session, run the report script (see [Cache Report](#cache-report)).
 
@@ -492,7 +501,7 @@ This configuration:
 
 ### Enable All Non-Chat Models
 
-To show **all** models in the picker:
+To enable **all** non-chat models:
 
 ```json
 {
@@ -521,6 +530,13 @@ To show **all** models in the picker:
 | `router` | Model routing / moderation | Model-specific |
 
 **Note**: Chat models are **always enabled** regardless of category settings.
+
+### Image Generation Models
+
+Enabled `image_generation` models are registered as OpenCode image models (`type: "image"`)
+that use the bundled `@opencode/ai/providers/openai-compatible/images` package, which calls
+LiteLLM's `/v1/images/generations`. They do not appear in the chat model picker; instead they
+make OpenCode's built-in `image_generate` tool available. This needs OpenCode v2.2 or later.
 
 ### Per-Endpoint Category Filtering
 

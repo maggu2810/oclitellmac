@@ -30,15 +30,19 @@ bun install
 bun run build
 ```
 
-`opencode plugin add` rejects local paths. Instead, add the absolute path of the `dist/` directory to the server config `~/.config/opencode/opencode.jsonc`:
+`opencode plugin add` rejects local paths. Instead, add the absolute path of the project root to the server config `~/.config/opencode/opencode.jsonc` (OpenCode 2.2 or later):
 
 ```json
 {
-  "plugin": ["/absolute/path/to/oclitellmac/dist"]
+  "plugin": ["/absolute/path/to/oclitellmac"]
 }
 ```
 
-OpenCode resolves `<path>/server` and `<path>/tui` on the filesystem, so a path to the project root does not load. The TUI entry is loaded automatically from the same entry; do not add it to `cli.json`. `tui.json` is no longer read.
+OpenCode resolves the root through `package.json` `exports` to `dist/server.js` and `dist/tui.js`. It does not build the plugin: run `bun run build` before the first start and after every source change. Without a build the plugin fails with "Plugin entrypoint not found"; an old build is loaded as it is.
+
+OpenCode before 2.2 ignores `exports` for local paths. Register the `dist/` directory instead (`/absolute/path/to/oclitellmac/dist`).
+
+The TUI entry is loaded automatically from the same entry; do not add it to `cli.json`. `tui.json` is no longer read.
 
 ### 2. Configure Server Plugin
 
