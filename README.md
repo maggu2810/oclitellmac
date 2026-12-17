@@ -171,7 +171,7 @@ Logs are written to `~/.local/state/oclitellmac/server.log`. See the `docs/TROUB
 ## OpenCode's Built-in LiteLLM Provider
 
 OpenCode 2.6 and later include a LiteLLM provider of their own. When deciding between it and
-this plugin, [read here](https://github.com/maggu2810/oclitellmac/blob/main/docs/CONFIGURATION.md#opencodes-built-in-litellm-provider).
+this plugin, or using it together with this plugin's budget sidebar, [read here](https://github.com/maggu2810/oclitellmac/blob/main/docs/BUILTIN-LITELLM-COMPARISON.md).
 
 ## Further Documentation
 

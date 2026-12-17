@@ -53,6 +53,8 @@ Read @docs/PATH-STRATEGY.md
 When configuring server plugin endpoints or understanding configuration options:
 Read @docs/CONFIGURATION.md
 
+When comparing oclitellmac with OpenCode's built-in LiteLLM provider, [read here](docs/BUILTIN-LITELLM-COMPARISON.md)
+
 When working on server plugin field mapping or LiteLLM API integration:
 Read @server/README.md (includes field mapping priority and LiteLLM compatibility)
 

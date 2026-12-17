@@ -10,6 +10,9 @@ Step-by-step installation guide (package and local `dist/` registration) and ver
 ### [CONFIGURATION.md](CONFIGURATION.md)
 Complete configuration reference for the server plugin. Includes endpoint configuration, global options, model category filtering, and advanced configuration examples.
 
+### [BUILTIN-LITELLM-COMPARISON.md](BUILTIN-LITELLM-COMPARISON.md)
+Comparison with OpenCode's built-in LiteLLM provider (v2.6+), with the compared versions and commits: when to use which, and how to use both with `registerModels: false` for the budget sidebar.
+
 ### [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
 Common issues and solutions for server plugin loading, TUI display, budget tracking, endpoint connectivity, and model availability.
 

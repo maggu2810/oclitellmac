@@ -93,6 +93,11 @@ When significant features are added or configuration changes, the root `README.m
    - **Why one sentence**: Full troubleshooting content is in `docs/TROUBLESHOOTING.md` (50+ lines), too long for npm README
    - **Allow this one hyperlink**: Link to the GitHub repository (external URL, works on npmjs.com)
 
+8a. **OpenCode's Built-in LiteLLM Provider** (one sentence, absolute link)
+   - Example: "OpenCode 2.6 and later include a LiteLLM provider of their own. When deciding between it and this plugin, or using it together with this plugin's budget sidebar, [read here](https://github.com/maggu2810/oclitellmac/blob/main/docs/BUILTIN-LITELLM-COMPARISON.md)."
+   - **Source**: `docs/BUILTIN-LITELLM-COMPARISON.md`; the comparison table itself stays there
+   - **Allow this hyperlink**: absolute GitHub URL, works on npmjs.com
+
 9. **Further Documentation** (plain text reference, no links)
    - Example: "Full documentation including installation guide, configuration reference, path strategy, and development guide is available in the `docs/` directory of the project repository at https://github.com/maggu2810/oclitellmac."
    - **Critical**: Plain text only — do NOT use markdown links to `docs/INSTALL.md`, `docs/CONFIGURATION.md`, etc. They break on npmjs.com.

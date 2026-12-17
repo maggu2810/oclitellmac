@@ -203,8 +203,7 @@ Unique identifier for this provider. Used internally by OpenCode and displayed i
 - Use lowercase with hyphens (e.g., `litellm-prod`, `litellm-dev`)
 - Avoid `litellm`: since v2.6 that is the ID of OpenCode's built-in LiteLLM provider. It takes over
   the provider when OpenCode finds a LiteLLM URL in its own config, in `LITELLM_BASE_URL` or
-  `LITELLM_PROXY_URL`, or from `/connect`. For how the two compare, see
-  [OpenCode's built-in LiteLLM provider](#opencodes-built-in-litellm-provider).
+  `LITELLM_PROXY_URL`, or from `/connect`. When comparing the two, [read here](BUILTIN-LITELLM-COMPARISON.md).
 
 ```json
 "providerKey": "litellm-prod"
@@ -232,7 +231,7 @@ Set to `false` to temporarily disable an endpoint without removing it from the c
 
 Set to `false` to track only this key's budget for the sidebar and register no models. Use it when
 OpenCode's built-in `litellm` provider serves the models of the same gateway, so they are not
-listed twice (see [OpenCode's built-in LiteLLM provider](#opencodes-built-in-litellm-provider)).
+listed twice. When combining the two, [read here](BUILTIN-LITELLM-COMPARISON.md#when-to-use-which).
 
 ```json
 {
@@ -453,37 +452,8 @@ costs and modalities it reads:
 
 #### OpenCode's built-in LiteLLM provider
 
-OpenCode v2.6 enables its own `litellm` provider by default. It appears once OpenCode finds a
-LiteLLM URL: in its own config (`providers.litellm`), in `LITELLM_BASE_URL` or
-`LITELLM_PROXY_URL`, or from `/connect`.
-
-| | OpenCode built-in `litellm` | oclitellmac |
-|---|---|---|
-| Setup | Nothing to install: a URL plus a key or sign-in | Install the plugin and write `server.json` |
-| Proxies | One, as the provider `litellm` | Several, each its own provider with its own key and options |
-| Authentication | API key (`/connect`, `LITELLM_API_KEY`, config), browser sign-in (LiteLLM v1.99.0+) with token renewal, company sign-in (`identities`) | API key in `server.json`, inline or as `{file:}`/`{env:}` |
-| Model list | `/v1/model/info`, refreshed while OpenCode runs and after key or config changes | `/public/model_hub` and `/v1/model/info` at startup; restart for new models; cached list when the proxy is unreachable |
-| Model types | Chat only | Chat, plus image, speech, transcription and embedding models as opt-in categories |
-| Request route | Chat Completions for every model | Anthropic Messages for Claude (`anthropicModels`), Responses for `mode: "responses"` models, Chat Completions for the rest |
-| Reasoning variants | OpenCode's own effort tables when LiteLLM reports reasoning | Effort levels as LiteLLM resolves them per deployment; Claude thinking variants |
-| Temperature | Left to OpenCode's default | Off for models LiteLLM says reject it (such as OpenAI's o-series) |
-| Prompt-cache breakpoints | Models whose upstream model contains `claude` | The same, plus `supported_openai_params` and `cacheBreakpointModels`; Claude on the Anthropic route always |
-| Load-balanced models, family, costs | What every deployment supports, family from models.dev, first deployment's cost | What every deployment supports, family from models.dev, highest cost |
-| Filtering and overrides | Model entries in OpenCode's config | `includeModels`/`excludeModels`, `modelCapabilities`, categories |
-| Provider settings | Everything OpenCode's provider config offers | The `providerOptions` listed above |
-| Budget display | No | TUI sidebar with spend and limit per key |
-
-**Use the built-in provider** when you use one proxy, only need chat models and want OpenCode to
-handle the sign-in, including browser and company sign-in, or want new models to appear without
-a restart.
-
-**Use oclitellmac** when you use several proxies or keys, want to see your budget, use Claude
-models (native thinking variants and prompt caching on the Anthropic route), OpenAI `-pro` or
-Codex models (reasoning kept between turns on the Responses route), or models that reject a
-temperature, or need image, speech or transcription models.
-
-Don't point both at the same proxy: every model would be listed twice. Give the plugin's
-endpoints a `providerKey` other than `litellm` in any case.
+OpenCode v2.6 and later include their own `litellm` provider. When choosing between it and this
+plugin, or combining them, [read here](BUILTIN-LITELLM-COMPARISON.md).
 
 #### Claude context cap
 
