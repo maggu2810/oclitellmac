@@ -168,6 +168,11 @@ On Linux, you can override the default path using the `XDG_STATE_HOME` environme
 
 Logs are written to `~/.local/state/oclitellmac/server.log`. See the `docs/TROUBLESHOOTING.md` file in the [project repository](https://github.com/maggu2810/oclitellmac) for common issues and solutions.
 
+## OpenCode's Built-in LiteLLM Provider
+
+OpenCode 2.6 and later include a LiteLLM provider of their own. When deciding between it and
+this plugin, [read here](https://github.com/maggu2810/oclitellmac/blob/main/docs/CONFIGURATION.md#opencodes-built-in-litellm-provider).
+
 ## Further Documentation
 
 Full documentation including installation guide, configuration reference, path strategy, and development guide is available in the `docs/` directory of the project repository at https://github.com/maggu2810/oclitellmac.

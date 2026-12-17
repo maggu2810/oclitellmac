@@ -419,30 +419,75 @@ costs and modalities it reads:
   `bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0`) and then the model name in the catalog
   the provider prefix names and in the model makers' catalogs, as OpenCode's built-in gateways
   do. OpenCode keys behavior on the family: Claude models with a context window above 432k are
-  capped at 432,000 tokens so they compact near 367k (OpenCode v2.6+; to keep the full window, add
-  `"-opencode.provider.claude-context-caps"` to OpenCode's `plugins`), Gemini and DeepSeek models
+  capped at 432,000 tokens so they compact near 367k (OpenCode v2.6+; when you want the full
+  window, [read here](#claude-context-cap)), Gemini and DeepSeek models
   wait longer for response headers, and some families get their own system prompt. A model
   that matches no catalog entry, such as an alias whose deployment hides its upstream model,
   keeps no family.
 
 #### OpenCode's built-in LiteLLM provider
 
-OpenCode v2.6 enables its own `litellm` provider by default. It appears when OpenCode finds a
-LiteLLM URL (its own config, `LITELLM_BASE_URL`/`LITELLM_PROXY_URL`, or `/connect`, which also
-offers LiteLLM's browser sign-in from LiteLLM v1.99.0). Use it for a single proxy with a key or
-sign-in kept by OpenCode. The plugin adds:
+OpenCode v2.6 enables its own `litellm` provider by default. It appears once OpenCode finds a
+LiteLLM URL: in its own config (`providers.litellm`), in `LITELLM_BASE_URL` or
+`LITELLM_PROXY_URL`, or from `/connect`.
 
-- Several endpoints, each its own provider with its own key, category filter and options.
-- The budget sidebar.
-- The Anthropic and Responses routes, temperature support, reasoning effort levels as LiteLLM
-  resolves them, and cache breakpoints from `supported_openai_params`. The built-in provider
-  sends every model through Chat Completions, derives effort levels from OpenCode's own tables,
-  and adds Anthropic cache breakpoints only to models whose upstream name contains `claude`.
-- Image, speech, transcription and embedding models (opt-in categories). The built-in provider
-  only registers chat models.
+| | OpenCode built-in `litellm` | oclitellmac |
+|---|---|---|
+| Setup | Nothing to install: a URL plus a key or sign-in | Install the plugin and write `server.json` |
+| Proxies | One, as the provider `litellm` | Several, each its own provider with its own key and options |
+| Authentication | API key (`/connect`, `LITELLM_API_KEY`, config), browser sign-in (LiteLLM v1.99.0+) with token renewal, company sign-in (`identities`) | API key in `server.json`, inline or as `{file:}`/`{env:}` |
+| Model list | `/v1/model/info`, refreshed while OpenCode runs and after key or config changes | `/public/model_hub` and `/v1/model/info` at startup; restart for new models; cached list when the proxy is unreachable |
+| Model types | Chat only | Chat, plus image, speech, transcription and embedding models as opt-in categories |
+| Request route | Chat Completions for every model | Anthropic Messages for Claude (`anthropicModels`), Responses for `mode: "responses"` models, Chat Completions for the rest |
+| Reasoning variants | OpenCode's own effort tables when LiteLLM reports reasoning | Effort levels as LiteLLM resolves them per deployment; Claude thinking variants |
+| Temperature | Left to OpenCode's default | Off for models LiteLLM says reject it (such as OpenAI's o-series) |
+| Prompt-cache breakpoints | Models whose upstream model contains `claude` | The same, plus `supported_openai_params` and `cacheBreakpointModels`; Claude on the Anthropic route always |
+| Load-balanced models, family, costs | What every deployment supports, family from models.dev, first deployment's cost | What every deployment supports, family from models.dev, highest cost |
+| Filtering and overrides | Model entries in OpenCode's config | `includeModels`/`excludeModels`, `modelCapabilities`, categories |
+| Provider settings | Everything OpenCode's provider config offers | The `providerOptions` listed above |
+| Budget display | No | TUI sidebar with spend and limit per key |
 
-Using both against the same proxy registers every model twice; give the plugin's endpoint a
-`providerKey` other than `litellm` either way.
+**Use the built-in provider** when you use one proxy, only need chat models and want OpenCode to
+handle the sign-in, including browser and company sign-in, or want new models to appear without
+a restart.
+
+**Use oclitellmac** when you use several proxies or keys, want to see your budget, use Claude
+models (native thinking variants and prompt caching on the Anthropic route), OpenAI `-pro` or
+Codex models (reasoning kept between turns on the Responses route), or models that reject a
+temperature, or need image, speech or transcription models.
+
+Don't point both at the same proxy: every model would be listed twice. Give the plugin's
+endpoints a `providerKey` other than `litellm` in any case.
+
+#### Claude context cap
+
+Since OpenCode v2.6, Claude models with a context window above 432,000 tokens are capped at
+432,000, on every provider. Sessions then compact automatically near 367,000 tokens instead of
+running toward the full window (1M for long-context Claude models), which keeps the cost
+per step down. The cap applies to models whose family starts with `claude`; the plugin takes the
+family from models.dev (see [Model metadata from LiteLLM](#model-metadata-from-litellm)).
+
+To keep the full window, turn off OpenCode's internal plugin `opencode.provider.claude-context-caps`
+in OpenCode's server config `~/.config/opencode/opencode.jsonc` (or a project's `opencode.json`).
+Add the entry to the `plugins` list, after the entries that are already there:
+
+```jsonc
+{
+  "plugins": [
+    // ... your existing entries, such as oclitellmac, stay as they are
+    "-opencode.provider.claude-context-caps"
+  ]
+}
+```
+
+- The leading `-` removes the plugin with that ID. The list is applied in order, so a later
+  entry that enables plugins again (`"*"` or `"opencode.*"`) would undo it.
+- It belongs in the server config, not in `cli.json`.
+- Restart OpenCode afterwards. The setting affects every provider, not only oclitellmac.
+- `"-opencode.provider.openai-context-caps"` turns off OpenAI's cap the same way. On every
+  provider it caps GPT models (family or ID starting with `gpt`) whose price rises above a
+  context size at that size. oclitellmac reports such a price step at 200,000 tokens when
+  LiteLLM lists a higher price for long contexts, so those models get a 200,000-token window.
 
 #### Responses API models
 
