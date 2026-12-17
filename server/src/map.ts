@@ -45,17 +45,25 @@ function getFirst(...sources: Array<[AnyRecord, string]>): any {
  * source for which provider-specific field name reasoning text should be
  * routed to (see docs/litellm-integration/field-coverage-comparison.md §2a).
  */
+/**
+ * A capability from `/v1/model/info`, merged so it holds for every deployment of the model
+ * (fetch.ts mergeDeployments), or from the model hub when model info does not report it. The hub
+ * sets a flag when any deployment has it, so it is only the fallback.
+ */
+function reported(info: unknown, hub: unknown): boolean {
+	return typeof info === "boolean" ? info : Boolean(hub);
+}
+
 export function mapFlags(
 	hub: AnyRecord,
 	info: AnyRecord,
 ): Record<string, boolean> {
-	const toolCall = Boolean(
-		hub.supports_function_calling ||
-			hub.supports_parallel_function_calling ||
-			info.supports_function_calling,
+	const toolCall = reported(
+		info.supports_function_calling,
+		hub.supports_function_calling || hub.supports_parallel_function_calling,
 	);
-	const attachment = Boolean(hub.supports_vision || info.supports_vision);
-	const reasoning = Boolean(hub.supports_reasoning || info.supports_reasoning);
+	const attachment = reported(info.supports_vision, hub.supports_vision);
+	const reasoning = reported(info.supports_reasoning, hub.supports_reasoning);
 	return {
 		tool_call: toolCall,
 		attachment: attachment,
@@ -66,12 +74,12 @@ export function mapFlags(
 /**
  * The OpenAI request parameters LiteLLM accepts for this model, or `undefined` when unknown.
  *
- * The model-hub value describes the whole group; LiteLLM defaults it to `[]`, so an empty list
- * means "unknown" and falls back to the deployment's `/v1/model/info` value, which is `null`
- * when LiteLLM cannot resolve the provider.
+ * The `/v1/model/info` value holds for every deployment of the model (fetch.ts mergeDeployments)
+ * and is `null` when LiteLLM cannot resolve the provider. The model-hub list is the last
+ * deployment's, and LiteLLM defaults it to `[]`, so an empty list means "unknown" either way.
  */
 export function supportedParams(hub: AnyRecord, info: AnyRecord): string[] | undefined {
-	for (const value of [hub.supported_openai_params, info.supported_openai_params]) {
+	for (const value of [info.supported_openai_params, hub.supported_openai_params]) {
 		if (Array.isArray(value) && value.length > 0) return value;
 	}
 	return undefined;
@@ -131,7 +139,7 @@ export function mapModalities(
 	const inputs: string[] = ["text"];
 	const outputs: string[] = ["text"];
 
-	if (hub.supports_vision || info.supports_vision) {
+	if (reported(info.supports_vision, hub.supports_vision)) {
 		inputs.push("image");
 	}
 	if (info.supports_audio_input) {
@@ -312,7 +320,7 @@ export function mapThinking(hub: AnyRecord, info: AnyRecord): Thinking | undefin
 			),
 		};
 	}
-	if (info.supports_reasoning === true || hub.supports_reasoning === true) {
+	if (reported(info.supports_reasoning, hub.supports_reasoning)) {
 		return { mode: "budget" };
 	}
 	return undefined;

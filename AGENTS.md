@@ -27,7 +27,8 @@ Unified plugin combining server and TUI functionality for LiteLLM integration.
 - Optional provider-level options (timeout, chunkTimeout, headerTimeout, encoding, setCacheKey, cacheTTL, cacheWarming, headers, tls)
 - LiteLLM `mode: "responses"` models use the Open Responses route; temperature support and `cache_control` breakpoints come from `supported_openai_params`
 - Per-endpoint `includeModels`/`excludeModels` and `modelCapabilities` overrides
-- Enabled `image_generation` models become OpenCode image models (built-in `image_generate` tool)
+- Enabled `image_generation` models become OpenCode image models (built-in `image_generate` tool); enabled speech, transcription and embedding models get their own model types
+- Deployments sharing a model name merge to what all of them support; family and release date come from models.dev (Claude context cap, family-specific timeouts and prompts)
 - Claude models use the Anthropic-native route by default (`anthropicModels`); for config, [read here](docs/CONFIGURATION.md); for design, [read here](server/ARCHITECTURE.md)
 
 ## File Reading Instructions

@@ -2,12 +2,13 @@ import type { Model, Plugin, Provider } from "@opencode/plugin"
 import path from "path"
 import { loadConfig, getConfigPath } from "./config"
 import { getStateDir } from "./paths"
-import { ANTHROPIC_PACKAGE, RESPONSES_PACKAGE, toModelInfo } from "./toV2"
+import { ANTHROPIC_PACKAGE, RESPONSES_PACKAGE, toModelInfo, type MediaType } from "./toV2"
 import { matchesAny } from "./match"
 import { firstDivergence, summarizeRequest } from "./diagnostics"
 import { randomUUID } from "crypto"
 import { LiteLLMClient, groupByBaseUrl, normalizeBaseUrl, type ClientOptions, type ModelHubEntry } from "./fetch"
 import { mergeCapabilities, resolveReferences, selectModels } from "./endpoint"
+import { catalogFacts } from "./catalog"
 import { transformModels } from "./transform"
 import { buildBlacklist } from "./filter"
 import type { Category } from "./categorize"
@@ -54,6 +55,13 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return results
 }
 
+// LiteLLM categories registered with their own OpenCode model type when enabled (image_generation has its own option).
+const MEDIA_CATEGORIES: Record<string, MediaType | undefined> = {
+  audio_speech: "speech",
+  transcription: "transcription",
+  embedding: "embedding",
+}
+
 /**
  * oclitellmac-server plugin
  *
@@ -82,7 +90,12 @@ export default {
     const { budgetPollInterval, fallbackToCache, timeout, cachePrefixDiagnostics, budgetUpdateDiagnostics } = config.options
     const budgetTracker = new BudgetTracker(stateManager, budgetPollInterval, log, budgetUpdateDiagnostics)
     type Endpoint = (typeof config.endpoints)[number]
-    type Loaded = { entry: { info: Provider.Info; models: Model.Info[] }; name: string; client: LiteLLMClient }
+    type Loaded = {
+      entry: { info: Provider.Info; models: Model.Info[] }
+      upstreams: Map<string, string | undefined>
+      name: string
+      client: LiteLLMClient
+    }
 
     // {env:} and {file:} references are resolved once; an endpoint whose references cannot be resolved is skipped.
     const configDir = path.dirname(getConfigPath())
@@ -172,6 +185,7 @@ export default {
       return {
         name,
         client,
+        upstreams: new Map(selected.map((entry) => [entry.id, entry.upstream])),
         entry: {
           info: {
             id: endpoint.providerKey as Provider.ID,
@@ -192,6 +206,7 @@ export default {
             toModelInfo(endpoint.providerKey, entry, {
               enabled: !disabled.has(entry.id),
               image: categories.get(entry.id) === "image_generation",
+              media: MEDIA_CATEGORIES[categories.get(entry.id) as string],
               anthropic: matchesAny(entry.id, endpoint.anthropicModels),
               providerSetsCacheKey: setCacheKey,
               cacheBreakpoints: matchesAny(entry.id, endpoint.cacheBreakpointModels),
@@ -203,11 +218,11 @@ export default {
     }
 
     const loaded = await mapLimit(enabledEndpoints, FETCH_CONCURRENCY, loadEndpoint)
-    const entries: Array<{ info: Provider.Info; models: Model.Info[] }> = []
+    const entries: Array<Loaded["entry"] & { upstreams: Loaded["upstreams"] }> = []
     enabledEndpoints.forEach((endpoint, index) => {
       const result = loaded[index]
       if (!result) return
-      entries.push(result.entry)
+      entries.push({ ...result.entry, upstreams: result.upstreams })
       budgetTracker.startTracking(endpoint.providerKey, result.name, result.client)
     })
 
@@ -219,8 +234,22 @@ export default {
       )
     })
 
+    // models.dev knows each model's family and release date, which LiteLLM does not report. OpenCode keys
+    // behavior on the family (Claude's context cap, longer header timeouts, model-specific prompts), so it is
+    // copied as OpenCode's own gateway discovery does.
     await ctx.provider.transform((editor) => {
-      entries.forEach((entry) => editor.add(entry))
+      const lookup = (providerID: string) => editor.get(providerID)?.models
+      for (const { upstreams, ...entry } of entries) {
+        const models = entry.models.map((model) => {
+          const facts = catalogFacts(lookup, [upstreams.get(model.id), model.id], entry.info.id)
+          return {
+            ...model,
+            ...(facts.family ? { family: facts.family as Model.Info["family"] } : {}),
+            ...(facts.released ? { time: { ...model.time, released: facts.released } } : {}),
+          }
+        })
+        editor.add({ ...entry, models })
+      }
     })
 
     await ctx.session.hook("model.request", (event) => {

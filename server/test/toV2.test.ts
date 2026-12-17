@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { buildModelEntry } from "../src/build"
-import { ANTHROPIC_PACKAGE, IMAGES_PACKAGE, RESPONSES_PACKAGE, toModelInfo } from "../src/toV2"
+import { ANTHROPIC_PACKAGE, IMAGES_PACKAGE, MEDIA_TYPES, RESPONSES_PACKAGE, toModelInfo } from "../src/toV2"
 
 const hub = { model_group: "claude-sonnet-5", supports_function_calling: true }
 const info = {
@@ -159,4 +159,23 @@ test("temperature is declared from LiteLLM and capability overrides apply last",
   })
   expect(overridden.capabilities.temperature).toBe(true)
   expect(overridden.capabilities.input).toEqual(["text", "image"])
+})
+
+test("speech, transcription and embedding models get their own type and package", () => {
+  const tts = buildModelEntry({ model_group: "tts-1", mode: "audio_speech" }, {}, "audio_speech")
+  const speech = toModelInfo("p", tts, { enabled: true, media: "speech", anthropic: true, cacheBreakpoints: true })
+  expect(speech.type).toBe("speech")
+  expect(speech.package).toBe(MEDIA_TYPES.speech.package)
+  expect(speech.capabilities).toEqual({ tools: false, input: ["text"], output: ["audio"] })
+  expect(speech.variants).toEqual([])
+  expect(speech.compatibility).toBeUndefined()
+
+  const stt = buildModelEntry({ model_group: "whisper-1" }, {}, "transcription")
+  const transcription = toModelInfo("p", stt, { enabled: true, media: "transcription", anthropic: false })
+  expect(transcription.type).toBe("transcription")
+  expect(transcription.package).toBe("@opencode/ai/providers/openai-compatible/transcriptions")
+  expect(transcription.capabilities.input).toEqual(["audio"])
+
+  const embed = buildModelEntry({ model_group: "text-embedding-3-large" }, {}, "embedding")
+  expect(toModelInfo("p", embed, { enabled: false, media: "embedding", anthropic: false }).type).toBe("embedding")
 })

@@ -38,6 +38,8 @@ plugins/oclitellmac/server/src/
 ├── transform.ts       # Pipeline orchestration
 ├── match.ts           # Model ID glob matching (`anthropicModels`)
 ├── toV2.ts            # Model entry → V2 `Model.Info`, per route
+├── catalog.ts         # models.dev lookup (family, release date)
+├── endpoint.ts        # {file:}/{env:} references, include/exclude, capability overrides
 ├── diagnostics.ts     # Request summaries for prompt-cache debugging
 ├── log.ts             # RotatingLog for server.log
 ├── budget.ts          # Budget polling and tracking
@@ -59,7 +61,8 @@ For the functions and behavior of each module, when working on a specific module
 2. Group the enabled endpoints by base URL and fetch /public/model_hub once per
    base URL. For each enabled endpoint, concurrently:
    a. Create LiteLLMClient
-   b. Fetch /v1/model/info (the shared model hub result is reused)
+   b. Fetch /v1/model/info (the shared model hub result is reused) and merge
+      the deployments of each model name to what all of them support
    ↓
 3. Transform pipeline:
    hubEntries + infoMap → transformModels()
@@ -80,6 +83,8 @@ For the functions and behavior of each module, when working on a specific module
    ↓
 7. Register once:
    ctx.provider.transform(editor => editor.add({ info, models }))
+   adding each model's family and release date from the models.dev catalogs
+   the editor holds (catalog.ts)
    ↓
 8. Start budget tracking (poll every 60s) and hooks
    ↓
@@ -165,6 +170,10 @@ For each endpoint the plugin registers one provider and its models.
   // mode "responses" models: package: "@opencode/ai/providers/openai-compatible/responses"
   // image_generation models (when enabled): type: "image",
   //   package: "@opencode/ai/providers/openai-compatible/images", output: ["image"], no variants
+  // audio_speech / transcription / embedding models (when enabled): type "speech" / "transcription" /
+  //   "embedding", package ".../openai-compatible/speech" / "/transcriptions" / "/embeddings", no variants
+  family: "claude-sonnet",                       // from models.dev, when the model is found there
+  time: { released },                            // from models.dev, else 0
   capabilities: { tools, input: [...], output: [...], temperature },  // temperature only when LiteLLM lists the params; modelCapabilities applied last
   cost: [{ input, output, cache: { read, write } }],        // USD per million tokens
   limit: { context, input, output },
@@ -213,7 +222,8 @@ Earlier plugin versions set a `litellmProxy` option to work around an Anthropic 
 | **Budget Tracking** | Continuous (60s polling, per-request refresh of the provider in use) | None |
 | **Restart Required** | Yes (for config changes) | No (manual re-run) |
 | **Module Structure** | TypeScript (`.ts` files) | Python (`.py` files) |
-| **Shared Logic** | ✅ Same pipeline, field mappings, category detection | ✅ Same |
+| **Shared Logic** | ✅ Same pipeline, field mappings, category detection, deployment merge | ✅ Same |
+| **models.dev family** | ✅ From the catalogs OpenCode loads | ❌ No catalog access; OpenCode fills `family` itself only for models.dev providers |
 
 Both implementations:
 - Use the same modular pipeline architecture

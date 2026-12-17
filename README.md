@@ -17,7 +17,7 @@ The plugin combines server and TUI functionality: the server plugin fetches mode
 - 🎯 **Smart model filtering** - Disables non-chat models by default; include/exclude patterns and per-model capability fixes
 - 💾 **Smart caching** - Falls back to cached data if endpoints are unreachable
 - 🤖 **Anthropic-native route** - Claude models use the Anthropic route by default (`anthropicModels`)
-- 🎚️ **Accurate model metadata** - Reasoning variants, temperature support, prompt-cache breakpoints and the Responses route follow what LiteLLM reports
+- 🎚️ **Accurate model metadata** - Reasoning variants, temperature support, prompt-cache breakpoints and the Responses route follow what LiteLLM reports; load-balanced models get only what every deployment supports; model families come from models.dev
 - 🔐 **Gateway access** - Custom headers and mutual-TLS client certificates (OpenCode 2.5+)
 - 🖼️ **Image generation** - Enabled `image_generation` models power OpenCode's `image_generate` tool (OpenCode 2.2+)
 - 💰 **Budget tracking** - Monitors usage via `/key/info` endpoint

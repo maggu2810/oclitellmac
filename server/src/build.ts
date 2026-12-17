@@ -34,6 +34,10 @@ export function buildModelEntry(
 		id: modelId,
 		name: mapDisplayName(info) ?? modelId,
 	};
+	// Not an OpenCode field: index.ts uses it to look the model up on models.dev.
+	if (typeof info.upstream_model === "string") {
+		model.upstream = info.upstream_model;
+	}
 
 	// All models discovered from a live LiteLLM proxy are known-good/active;
 	// valid since opencode widened ModelConfig.status to include "active"

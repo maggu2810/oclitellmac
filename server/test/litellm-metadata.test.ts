@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 import { buildModelEntry } from "../src/build"
 import { categorizeModel } from "../src/categorize"
-import { LiteLLMClient, extractReasoningEfforts } from "../src/fetch"
-import { mapTemperature, resolveEfforts } from "../src/map"
+import { LiteLLMClient, extractReasoningEfforts, mergeDeployments } from "../src/fetch"
+import { mapFlags, mapModalities, mapTemperature, resolveEfforts, supportedParams } from "../src/map"
 
 test("effort fallback follows LiteLLM's flag polarity", () => {
   // Only xhigh flagged: medium/high are unconditional, minimal/low opt-out.
@@ -99,4 +99,58 @@ test("the client sends custom headers and the client certificate", async () => {
   expect(calls[0].init.headers).toEqual({ "CF-Access-Client-Id": "id" })
   expect(calls[0].init.tls).toEqual(tls)
   expect(calls[1].init.headers).toEqual({ "CF-Access-Client-Id": "id", Authorization: "Bearer sk" })
+})
+
+test("deployments of one model name merge to what all of them support", () => {
+  const merged = mergeDeployments([
+    {
+      supports_function_calling: true,
+      supports_vision: true,
+      supports_pdf_input: true,
+      supports_reasoning: null,
+      max_input_tokens: 1_000_000,
+      max_output_tokens: 64_000,
+      input_cost_per_token: 3e-6,
+      supported_openai_params: ["temperature", "tools", "cache_control"],
+      supports_reasoning_efforts: ["low", "medium", "high"],
+      display_name: "Sonnet",
+    },
+    {
+      supports_function_calling: true,
+      supports_vision: false,
+      max_input_tokens: 200_000,
+      max_output_tokens: 64_000,
+      input_cost_per_token: 6e-6,
+      supported_openai_params: ["temperature", "tools"],
+      supports_reasoning_efforts: ["medium", "high"],
+    },
+  ])
+  expect(merged).toEqual({
+    supports_function_calling: true,
+    supports_vision: false,
+    // Reported by one deployment only: the other may not take PDFs.
+    supports_pdf_input: false,
+    supports_reasoning: null,
+    max_input_tokens: 200_000,
+    max_output_tokens: 64_000,
+    input_cost_per_token: 6e-6,
+    supported_openai_params: ["temperature", "tools"],
+    supports_reasoning_efforts: ["medium", "high"],
+    display_name: "Sonnet",
+  })
+  const single = { supports_vision: true }
+  expect(mergeDeployments([single])).toBe(single)
+})
+
+test("model info flags win over the model hub's any-deployment flags", () => {
+  const hub = { supports_vision: true, supports_function_calling: true, supports_reasoning: true }
+  const info = { supports_vision: false, supports_function_calling: false }
+  expect(mapFlags(hub, info)).toEqual({ tool_call: false, attachment: false, reasoning: true })
+  expect(mapModalities(hub, info).input).toEqual(["text"])
+  expect(supportedParams({ supported_openai_params: ["temperature"] }, { supported_openai_params: ["tools"] })).toEqual([
+    "tools",
+  ])
+  expect(supportedParams({ supported_openai_params: ["temperature"] }, { supported_openai_params: null })).toEqual([
+    "temperature",
+  ])
 })

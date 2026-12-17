@@ -200,6 +200,10 @@ Unique identifier for this provider. Used internally by OpenCode and displayed i
 **Requirements:**
 - Must be unique across all endpoints
 - Use lowercase with hyphens (e.g., `litellm-prod`, `litellm-dev`)
+- Avoid `litellm`: since v2.6 that is the ID of OpenCode's built-in LiteLLM provider. It takes over
+  the provider when OpenCode finds a LiteLLM URL in its own config, in `LITELLM_BASE_URL` or
+  `LITELLM_PROXY_URL`, or from `/connect`. For how the two compare, see
+  [OpenCode's built-in LiteLLM provider](#opencodes-built-in-litellm-provider).
 
 ```json
 "providerKey": "litellm-prod"
@@ -402,6 +406,42 @@ costs and modalities it reads:
   report it; then the plugin resolves the `supports_<level>_reasoning_effort` flags with
   LiteLLM's rules (`medium`/`high` always, `minimal`/`low` unless turned off, other levels only
   when turned on, an explicit `reasoning_effort_levels` list wins).
+- **Several deployments under one model name**: LiteLLM may send a request to any of them, so
+  the plugin registers what all of them can do. A capability (tools, image or PDF input,
+  reasoning) counts only when every deployment reports it, the token limits are the smallest,
+  and supported parameters and effort levels are those every deployment lists. Costs are the
+  highest, so the budget display never understates spending. LiteLLM's model hub merges the
+  other way (a capability of any deployment, the largest limits), so it is only the fallback
+  for values `/v1/model/info` does not report.
+- **Family and release date** from [models.dev](https://models.dev), which LiteLLM does not
+  report. The plugin looks up the deployment's upstream model (`litellm_params.model`, such as
+  `bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0`) and then the model name in the catalog
+  the provider prefix names and in the model makers' catalogs, as OpenCode's built-in gateways
+  do. OpenCode keys behavior on the family: Claude models with a context window above 432k are
+  capped at 432,000 tokens so they compact near 367k (OpenCode v2.6+; to keep the full window, add
+  `"-opencode.provider.claude-context-caps"` to OpenCode's `plugins`), Gemini and DeepSeek models
+  wait longer for response headers, and some families get their own system prompt. A model
+  that matches no catalog entry, such as an alias whose deployment hides its upstream model,
+  keeps no family.
+
+#### OpenCode's built-in LiteLLM provider
+
+OpenCode v2.6 enables its own `litellm` provider by default. It appears when OpenCode finds a
+LiteLLM URL (its own config, `LITELLM_BASE_URL`/`LITELLM_PROXY_URL`, or `/connect`, which also
+offers LiteLLM's browser sign-in from LiteLLM v1.99.0). Use it for a single proxy with a key or
+sign-in kept by OpenCode. The plugin adds:
+
+- Several endpoints, each its own provider with its own key, category filter and options.
+- The budget sidebar.
+- The Anthropic and Responses routes, temperature support, reasoning effort levels as LiteLLM
+  resolves them, and cache breakpoints from `supported_openai_params`. The built-in provider
+  sends every model through Chat Completions, derives effort levels from OpenCode's own tables,
+  and adds Anthropic cache breakpoints only to models whose upstream name contains `claude`.
+- Image, speech, transcription and embedding models (opt-in categories). The built-in provider
+  only registers chat models.
+
+Using both against the same proxy registers every model twice; give the plugin's endpoint a
+`providerKey` other than `litellm` either way.
 
 #### Responses API models
 
@@ -650,6 +690,16 @@ To enable **all** non-chat models:
 | `router` | Model routing / moderation | Model-specific |
 
 **Note**: Chat models are **always enabled** regardless of category settings.
+
+### Speech, Transcription and Embedding Models
+
+Enabled `audio_speech`, `transcription` and `embedding` models are registered with OpenCode's
+`speech`, `transcription` and `embedding` model types and the matching
+`@opencode/ai/providers/openai-compatible/*` entrypoints, which call LiteLLM's
+`/v1/audio/speech`, `/v1/audio/transcriptions` and `/v1/embeddings`. They stay out of the chat
+model picker. Speech and transcription models serve OpenCode's experimental generate API
+(OpenCode v2.6+); nothing in OpenCode uses embedding models yet. Earlier plugin versions
+registered these categories as chat models, which could not answer chat requests.
 
 ### Image Generation Models
 

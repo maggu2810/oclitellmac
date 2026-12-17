@@ -34,6 +34,7 @@ plugins/oclitellmac/server/src/
 ├── filter.ts          # Disabled-model selection for non-chat categories
 ├── transform.ts       # Pipeline orchestration
 ├── match.ts           # Model ID glob matching
+├── catalog.ts         # models.dev lookup: family and release date
 ├── endpoint.ts        # Per-endpoint helpers: {file:}/{env:} references, model include/exclude, capability overrides
 ├── toV2.ts            # Model entry → V2 Model.Info, per route
 ├── diagnostics.ts     # Request summaries for prompt-cache debugging
@@ -90,6 +91,8 @@ For the field reference, when changing or adding configuration fields, [read her
   - `fetchKeyInfo()`: GET `/key/info` (budget data)
 - Timeout handling with AbortController
 - Sends the endpoint's `providerOptions.headers` and TLS client certificate with every request (the schema rejects auth headers there)
+- `mergeDeployments()`: combines the `/v1/model/info` entries of one model name into what every deployment supports (all-true flags, smallest limits, common parameter and effort lists, highest costs)
+- Keeps each deployment's `litellm_params.model` as `upstream_model` for the models.dev lookup
 - `extractReasoningEfforts()`: fallback effort levels from the `supports_<level>_reasoning_effort` flags, with LiteLLM's own polarity, for gateways whose model hub lacks `supported_reasoning_efforts`
 
 **Key Features**:
@@ -114,7 +117,7 @@ For the field reference, when changing or adding configuration fields, [read her
 #### `map.ts` - Field Mapping
 Maps LiteLLM API fields to the model entry structure:
 
-- `mapFlags(hub, info)`: Capability flags (tool_call, attachment, reasoning)
+- `mapFlags(hub, info)`: Capability flags (tool_call, attachment, reasoning); the merged `/v1/model/info` value wins, the hub's any-deployment flag is the fallback
 - `supportedParams(hub, info)`: LiteLLM's `supported_openai_params` (hub list, else `/v1/model/info`; empty means unknown)
 - `mapTemperature(hub, info)`: `true`/`false` from `supported_openai_params`, `undefined` when unknown
 - `mapCacheControl(hub, info)`: whether `supported_openai_params` lists `cache_control`
@@ -142,7 +145,7 @@ Maps LiteLLM API fields to the model entry structure:
   - Category is NOT in `enabledCategories`
 - Stable ordering (by category, then by model ID)
 - `index.ts` registers the selected models with `enabled: false`; V2 has no provider blacklist
-- Enabled `image_generation` models become image models (`type: "image"`, see `toV2.ts`)
+- Enabled `image_generation` models become image models (`type: "image"`), and `audio_speech`, `transcription` and `embedding` models get the `speech`, `transcription` and `embedding` types (see `toV2.ts`)
 
 #### `transform.ts` - Pipeline Orchestration
 - `transformModels(hubEntries, infoMap)`: Main pipeline function

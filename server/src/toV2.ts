@@ -10,6 +10,22 @@ export const IMAGES_PACKAGE = "@opencode/ai/providers/openai-compatible/images"
 // Not `@opencode/ai/providers/openai/responses`, which adds OpenAI-only defaults for gpt-5 model IDs.
 export const RESPONSES_PACKAGE = "@opencode/ai/providers/openai-compatible/responses"
 
+/**
+ * Non-chat model types OpenCode registers apart from the chat picker, with the openai-compatible
+ * entrypoint for LiteLLM's matching OpenAI route. Speech and transcription models serve OpenCode's
+ * generate API (v2.6+); nothing in OpenCode uses embedding models yet.
+ */
+export const MEDIA_TYPES = {
+  speech: { package: "@opencode/ai/providers/openai-compatible/speech", input: ["text"], output: ["audio"] },
+  transcription: {
+    package: "@opencode/ai/providers/openai-compatible/transcriptions",
+    input: ["audio"],
+    output: ["text"],
+  },
+  embedding: { package: "@opencode/ai/providers/openai-compatible/embeddings", input: ["text"], output: ["text"] },
+} as const
+export type MediaType = keyof typeof MEDIA_TYPES
+
 /** Capability corrections from `modelCapabilities` (config.ts). */
 export interface CapabilityOverride {
   tools?: boolean
@@ -26,6 +42,8 @@ export interface ModelOptions {
   enabled: boolean
   /** Image-generation model: OpenCode serves it through its image tool instead of the chat picker. */
   image?: boolean
+  /** Speech, transcription or embedding model, registered with that type instead of as a chat model. */
+  media?: MediaType
   /** Use the Anthropic-native Messages route for this model. */
   anthropic: boolean
   /**
@@ -42,12 +60,14 @@ export interface ModelOptions {
 /** Convert a LiteLLM-derived model entry (see build.ts) into a V2 `Model.Info`. */
 export function toModelInfo(providerKey: string, entry: AnyRecord, options: ModelOptions): Model.Info {
   const image = options.image === true
-  const anthropic = options.anthropic && !image
+  const media = image ? undefined : options.media
+  const special = image || media !== undefined
+  const anthropic = options.anthropic && !special
   // LiteLLM serves `mode: "responses"` models through the Responses API; calling it directly keeps
   // encrypted reasoning across turns, which LiteLLM's Chat Completions bridge drops.
-  const responses = entry.responses === true && !image && !anthropic
+  const responses = entry.responses === true && !special && !anthropic
   // LiteLLM reports `cache_control` support on Chat Completions; the Responses route caches by prefix.
-  const breakpoints = !responses && (options.cacheBreakpoints === true || entry.cache_control === true)
+  const breakpoints = !responses && !special && (options.cacheBreakpoints === true || entry.cache_control === true)
   const id = entry.id as Model.ID
   const cost = entry.cost as AnyRecord | undefined
   const tier = cost?.context_over_200k as AnyRecord | undefined
@@ -66,6 +86,8 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
     name: entry.name ?? entry.id,
     ...(image
       ? { type: "image", package: IMAGES_PACKAGE }
+      : media
+      ? { type: media, package: MEDIA_TYPES[media].package }
       : anthropic
       ? {
           package: ANTHROPIC_PACKAGE,
@@ -76,14 +98,16 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
         : breakpoints
           ? { compatibility: { cacheFormat: "anthropic" as const } }
           : {}),
-    capabilities: {
-      tools: entry.tool_call === true,
-      input: entry.modalities?.input ?? ["text"],
-      output: image ? ["image"] : (entry.modalities?.output ?? ["text"]),
-      ...(typeof entry.temperature === "boolean" ? { temperature: entry.temperature } : {}),
-      ...options.capabilities,
-    },
-    variants: image
+    capabilities: media
+      ? { tools: false, input: [...MEDIA_TYPES[media].input], output: [...MEDIA_TYPES[media].output], ...options.capabilities }
+      : {
+          tools: entry.tool_call === true,
+          input: entry.modalities?.input ?? ["text"],
+          output: image ? ["image"] : (entry.modalities?.output ?? ["text"]),
+          ...(typeof entry.temperature === "boolean" ? { temperature: entry.temperature } : {}),
+          ...options.capabilities,
+        },
+    variants: special
       ? []
       : anthropic
       ? anthropicVariants(entry.thinking, limit.output)

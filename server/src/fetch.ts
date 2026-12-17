@@ -111,6 +111,38 @@ export function extractReasoningEfforts(
   ]
 }
 
+const LIMIT_FIELDS = ["max_input_tokens", "max_output_tokens", "max_tokens"]
+const LIST_FIELDS = ["supported_openai_params", "supports_reasoning_efforts"]
+
+/**
+ * Combine the `/v1/model/info` entries of the deployments LiteLLM balances one model name across. A request may
+ * reach any of them, so the result is what all of them can do: a `supports_*` flag is `true` only when every
+ * deployment reports `true` (`false` when some report it, unset when none do), a token limit is the smallest, and a
+ * parameter or effort list keeps what every deployment that reports one lists. A cost is the highest, as LiteLLM's
+ * model hub reports it, so spending is never understated. Other fields come from the first deployment.
+ * LiteLLM's model hub merges the other way (any flag, largest limit), so these values take precedence in map.ts.
+ */
+export function mergeDeployments(infos: Array<Record<string, any>>): Record<string, any> {
+  if (infos.length === 1) return infos[0]
+  const merged: Record<string, any> = {}
+  for (const info of infos)
+    for (const [key, value] of Object.entries(info))
+      if (merged[key] === undefined || merged[key] === null) merged[key] = value
+  for (const key of Object.keys(merged)) {
+    const values = infos.map((info) => info[key]).filter((value) => value !== undefined && value !== null)
+    if (values.length === 0) continue
+    if (key.startsWith("supports_") && values.every((value) => typeof value === "boolean"))
+      merged[key] = values.length === infos.length && values.every(Boolean)
+    else if (LIMIT_FIELDS.includes(key) && values.every((value) => typeof value === "number"))
+      merged[key] = Math.min(...values)
+    else if (key.endsWith("_cost") || key.includes("_cost_per_"))
+      merged[key] = values.every((value) => typeof value === "number") ? Math.max(...values) : merged[key]
+    else if (LIST_FIELDS.includes(key) && values.every(Array.isArray))
+      merged[key] = (values[0] as unknown[]).filter((item) => values.every((list: unknown[]) => list.includes(item)))
+  }
+  return merged
+}
+
 /** Extra transport settings for the plugin's own requests to LiteLLM. */
 export interface ClientOptions {
   headers?: Record<string, string>
@@ -213,20 +245,20 @@ export class LiteLLMClient {
       }
       
       const data = (await response.json()) as { data?: ModelInfoEntry[] }
-      const result: Record<string, any> = {}
-      
+      const groups = new Map<string, Array<NonNullable<ModelInfoEntry["model_info"]>>>()
       for (const item of data.data || []) {
         const key = item.key || item.model_name
         if (!key) continue
-        const info = { ...(item.model_info || {}) }
+        const info: Record<string, any> = { ...(item.model_info || {}) }
+        // The deployment's provider model, such as `anthropic/claude-sonnet-4-5`, to find it on models.dev.
+        if (typeof item.litellm_params?.model === "string") info.upstream_model = item.litellm_params.model
         const efforts = extractReasoningEfforts(info, item.litellm_params)
         if (efforts !== undefined) {
           info.supports_reasoning_efforts = efforts
         }
-        result[key] = info
+        groups.set(key, [...(groups.get(key) ?? []), info])
       }
-      
-      return result
+      return Object.fromEntries([...groups].map(([key, infos]) => [key, mergeDeployments(infos)]))
     } catch (error) {
       throw new Error(
         `Failed to fetch model info from ${url}: ${error instanceof Error ? error.message : String(error)}`
