@@ -6,6 +6,17 @@ type AnyRecord = Record<string, any>
 // Not `anthropic-compatible`: OpenCode binaries before v2.1 did not bundle it, and plugins can only load bundled packages.
 export const ANTHROPIC_PACKAGE = "@opencode/ai/providers/anthropic"
 export const IMAGES_PACKAGE = "@opencode/ai/providers/openai-compatible/images"
+// Open Responses at the provider's baseURL, run stateless with encrypted reasoning carried between turns.
+// Not `@opencode/ai/providers/openai/responses`, which adds OpenAI-only defaults for gpt-5 model IDs.
+export const RESPONSES_PACKAGE = "@opencode/ai/providers/openai-compatible/responses"
+
+/** Capability corrections from `modelCapabilities` (config.ts). */
+export interface CapabilityOverride {
+  tools?: boolean
+  temperature?: boolean
+  input?: string[]
+  output?: string[]
+}
 
 const ADAPTIVE_THINKING = { type: "adaptive", display: "summarized" }
 const ANTHROPIC_OUTPUT_TOKEN_MAX = 32_000
@@ -24,12 +35,19 @@ export interface ModelOptions {
   providerSetsCacheKey?: boolean
   /** OpenAI-compatible route only: send Anthropic-style `cache_control` breakpoints. */
   cacheBreakpoints?: boolean
+  /** Applied last, on top of what LiteLLM reports. */
+  capabilities?: CapabilityOverride
 }
 
 /** Convert a LiteLLM-derived model entry (see build.ts) into a V2 `Model.Info`. */
 export function toModelInfo(providerKey: string, entry: AnyRecord, options: ModelOptions): Model.Info {
   const image = options.image === true
   const anthropic = options.anthropic && !image
+  // LiteLLM serves `mode: "responses"` models through the Responses API; calling it directly keeps
+  // encrypted reasoning across turns, which LiteLLM's Chat Completions bridge drops.
+  const responses = entry.responses === true && !image && !anthropic
+  // LiteLLM reports `cache_control` support on Chat Completions; the Responses route caches by prefix.
+  const breakpoints = !responses && (options.cacheBreakpoints === true || entry.cache_control === true)
   const id = entry.id as Model.ID
   const cost = entry.cost as AnyRecord | undefined
   const tier = cost?.context_over_200k as AnyRecord | undefined
@@ -53,13 +71,17 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
           package: ANTHROPIC_PACKAGE,
           ...(options.providerSetsCacheKey ? { compatibility: { supportsPromptCacheKey: false } } : {}),
         }
-      : options.cacheBreakpoints
-        ? { compatibility: { cacheFormat: "anthropic" as const } }
-        : {}),
+      : responses
+        ? { package: RESPONSES_PACKAGE }
+        : breakpoints
+          ? { compatibility: { cacheFormat: "anthropic" as const } }
+          : {}),
     capabilities: {
       tools: entry.tool_call === true,
       input: entry.modalities?.input ?? ["text"],
       output: image ? ["image"] : (entry.modalities?.output ?? ["text"]),
+      ...(typeof entry.temperature === "boolean" ? { temperature: entry.temperature } : {}),
+      ...options.capabilities,
     },
     variants: image
       ? []

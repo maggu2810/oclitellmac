@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { buildModelEntry } from "../src/build"
-import { ANTHROPIC_PACKAGE, IMAGES_PACKAGE, toModelInfo } from "../src/toV2"
+import { ANTHROPIC_PACKAGE, IMAGES_PACKAGE, RESPONSES_PACKAGE, toModelInfo } from "../src/toV2"
 
 const hub = { model_group: "claude-sonnet-5", supports_function_calling: true }
 const info = {
@@ -123,4 +123,40 @@ test("image models matching anthropicModels still use the images package", () =>
 
 test("chat models have no type", () => {
   expect(toModelInfo("p", entry, { enabled: true, anthropic: true }).type).toBeUndefined()
+})
+
+test("responses-mode models use the Open Responses package with plain effort variants", () => {
+  const responses = buildModelEntry(
+    { model_group: "o-pro", mode: "responses", supported_reasoning_efforts: ["high"], supported_openai_params: ["cache_control"] },
+    {},
+    "chat",
+  )
+  const model = toModelInfo("p", responses, { enabled: true, anthropic: false, cacheBreakpoints: true })
+  expect(model.package).toBe(RESPONSES_PACKAGE)
+  expect(model.compatibility).toBeUndefined()
+  expect(model.variants).toEqual([{ id: "high", settings: { reasoningEffort: "high" } }] as any)
+})
+
+test("the Anthropic route wins over the Responses route", () => {
+  const responses = buildModelEntry({ model_group: "claude-x", mode: "responses" }, {}, "chat")
+  expect(toModelInfo("p", responses, { enabled: true, anthropic: true }).package).toBe(ANTHROPIC_PACKAGE)
+})
+
+test("LiteLLM's cache_control support turns on breakpoints on the chat route", () => {
+  const cached = buildModelEntry({ model_group: "sonnet-alias", supported_openai_params: ["cache_control"] }, {}, "chat")
+  expect(toModelInfo("p", cached, { enabled: true, anthropic: false }).compatibility).toEqual({ cacheFormat: "anthropic" })
+})
+
+test("temperature is declared from LiteLLM and capability overrides apply last", () => {
+  const known = buildModelEntry({ model_group: "o3", supported_openai_params: ["tools"] }, {}, "chat")
+  expect(toModelInfo("p", known, { enabled: true, anthropic: false }).capabilities.temperature).toBe(false)
+  const unknown = buildModelEntry({ model_group: "x" }, {}, "chat")
+  expect("temperature" in toModelInfo("p", unknown, { enabled: true, anthropic: false }).capabilities).toBe(false)
+  const overridden = toModelInfo("p", known, {
+    enabled: true,
+    anthropic: false,
+    capabilities: { temperature: true, input: ["text", "image"] },
+  })
+  expect(overridden.capabilities.temperature).toBe(true)
+  expect(overridden.capabilities.input).toEqual(["text", "image"])
 })

@@ -81,8 +81,8 @@ nano ~/.config/oclitellmac/server.json
 
 See [CONFIGURATION.md](../docs/CONFIGURATION.md) for the full field
 reference, including optional `enabledCategories`, `enableAllCategories`,
-`providerOptions` (timeout/chunkTimeout/headerTimeout/encoding/setCacheKey/cacheTTL), and
-`anthropicModels`.
+`providerOptions` (timeouts, encoding, cache, headers, TLS), `anthropicModels`,
+`cacheBreakpointModels`, `includeModels`/`excludeModels` and `modelCapabilities`.
 
 ### 3. Add Plugin to OpenCode
 
@@ -113,7 +113,7 @@ The plugin will automatically:
 - Fetches from `/public/model_hub` (public, no auth)
 - Fetches from `/v1/model/info` (authenticated, detailed metadata)
 - Maps LiteLLM fields to the V2 `Model.Info` shape
-  (`tool_call`, `attachment`, `reasoning`, `temperature`, `cost`, `limit`,
+  (`tool_call`, `attachment`, `reasoning`, `temperature` when known, `cost`, `limit`,
   `modalities`, `status`, `variants`) via the modular
   `categorize.ts` → `map.ts` → `build.ts` → `transform.ts` pipeline
 - Converts LiteLLM's per-token costs to OpenCode's per-million-token
@@ -275,8 +275,13 @@ OpenCode/models.dev convention), not LiteLLM's raw USD-per-token value — see
 | `enabled` | boolean | ❌ | Default: `true`. Whether to load this endpoint |
 | `enabledCategories` | string[] | ❌ | Non-chat model categories to enable |
 | `enableAllCategories` | boolean | ❌ | Default: `false`. Enable all non-chat models |
-| `providerOptions` | object | ❌ | Provider settings: `timeout`, `chunkTimeout`, `headerTimeout`, `encoding`, `setCacheKey`, `cacheTTL` |
+| `providerOptions` | object | ❌ | Provider settings: `timeout`, `chunkTimeout`, `headerTimeout`, `encoding`, `setCacheKey`, `cacheTTL`, `cacheWarming`, `headers`, `tls` |
 | `anthropicModels` | string[] | ❌ | Default: `["claude-*"]`. Model ID patterns routed to the Anthropic-native route |
+| `cacheBreakpointModels` | string[] | ❌ | Default: `[]`. Model ID patterns that get prompt-cache breakpoints on the OpenAI-compatible route |
+| `includeModels` / `excludeModels` | string[] | ❌ | Model ID patterns that select which models are registered |
+| `modelCapabilities` | object | ❌ | Default: `{}`. Capability corrections per model ID pattern |
+
+When checking the exact semantics of any endpoint field, [read the configuration reference](../docs/CONFIGURATION.md#endpoint-configuration-reference).
 
 ### Global Options
 

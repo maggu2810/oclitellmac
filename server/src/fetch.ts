@@ -19,6 +19,14 @@ export interface ModelHubEntry {
   output_cost_per_token_above_128k_tokens?: number
   input_cost_per_token_above_200k_tokens?: number
   output_cost_per_token_above_200k_tokens?: number
+  /**
+   * Effort levels the whole model group accepts, resolved by LiteLLM from each deployment's
+   * flags and intersected across the group. `null`/absent: unknown (older LiteLLM or no data);
+   * `[]`: known to take none.
+   */
+  supported_reasoning_efforts?: string[] | null
+  /** OpenAI request parameters the group accepts. LiteLLM defaults it to `[]`, so empty means unknown. */
+  supported_openai_params?: string[] | null
 }
 
 export interface ModelInfoEntry {
@@ -32,6 +40,11 @@ export interface ModelInfoEntry {
     supports_audio_input?: boolean
     supports_pdf_input?: boolean
     supports_audio_output?: boolean
+    mode?: string
+    /** Optional operator-set label from the deployment's `model_info`. */
+    display_name?: string
+    /** OpenAI request parameters this deployment accepts; `null` when LiteLLM cannot tell. */
+    supported_openai_params?: string[] | null
     /**
      * Reasoning-effort levels this model accepts (e.g. `["low", "medium",
      * "high"]`). Not a native LiteLLM field — derived by scanning
@@ -53,24 +66,56 @@ export interface ModelInfoEntry {
 /** Matches LiteLLM flags like `supports_low_reasoning_effort` -> `"low"`. */
 const REASONING_EFFORT_FLAG = /^supports_([a-z]+)_reasoning_effort$/
 
+/** LiteLLM's advertisement order (`REASONING_EFFORT` in `litellm/types`). */
+const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
 /**
- * Derive the set of reasoning-effort levels a model supports by scanning
- * `supports_<level>_reasoning_effort` boolean flags across `model_info` and
- * `litellm_params`. LiteLLM does not report this as a single list field —
- * each level is its own boolean flag.
+ * Reasoning-effort levels of one deployment, for LiteLLM versions whose `/public/model_hub`
+ * does not report `supported_reasoning_efforts` yet. Mirrors LiteLLM's
+ * `resolve_supported_reasoning_efforts` (`litellm_core_utils/reasoning_effort_capability.py`):
+ *
+ * - `supports_reasoning: false` → none.
+ * - An explicit `reasoning_effort_levels` list wins whole.
+ * - Without any `supports_<level>_reasoning_effort` flag → unknown (`undefined`), because most
+ *   catalog entries carry no flag and several providers reject the opt-out defaults.
+ * - Otherwise `medium`/`high` are unconditional, `minimal`/`low` opt-out (dropped only on an
+ *   explicit `false`), `xhigh`/`max` opt-in. `none` is kept opt-in here: LiteLLM treats it as
+ *   opt-out except for Azure's gpt-5 family, which this fallback cannot tell apart.
  */
-function extractReasoningEfforts(...sources: Array<Record<string, unknown> | undefined>): string[] {
-  const efforts = new Set<string>()
+export function extractReasoningEfforts(
+  ...sources: Array<Record<string, unknown> | undefined>
+): string[] | undefined {
+  const merged: Record<string, unknown> = {}
   for (const source of sources) {
     if (!source || typeof source !== "object") continue
     for (const [key, value] of Object.entries(source)) {
-      const match = key.match(REASONING_EFFORT_FLAG)
-      if (match && value === true) {
-        efforts.add(match[1])
-      }
+      if (value !== null && value !== undefined && merged[key] === undefined) merged[key] = value
     }
   }
-  return [...efforts]
+  if (merged.supports_reasoning === false) return []
+  const flags = new Map<string, boolean>()
+  for (const [key, value] of Object.entries(merged)) {
+    const match = key.match(REASONING_EFFORT_FLAG)
+    if (match && typeof value === "boolean") flags.set(match[1], value)
+  }
+  if (merged.supports_reasoning !== true && flags.size === 0) return undefined
+  const declared = merged.reasoning_effort_levels
+  if (Array.isArray(declared)) return [...new Set(declared.filter((level): level is string => typeof level === "string"))]
+  if (flags.size === 0) return undefined
+  const allowed = new Set<string>(["medium", "high"])
+  for (const level of ["minimal", "low"]) if (flags.get(level) !== false) allowed.add(level)
+  for (const [level, supported] of flags) if (supported && !["minimal", "low"].includes(level)) allowed.add(level)
+  return [
+    ...EFFORT_ORDER.filter((level) => allowed.has(level)),
+    ...[...allowed].filter((level) => !EFFORT_ORDER.includes(level)),
+  ]
+}
+
+/** Extra transport settings for the plugin's own requests to LiteLLM. */
+export interface ClientOptions {
+  headers?: Record<string, string>
+  /** PEM client certificate (Bun's `fetch` `tls` option). */
+  tls?: { cert: string; key: string; passphrase?: string }
 }
 
 export interface KeyInfoFields {
@@ -114,8 +159,19 @@ export class LiteLLMClient {
   constructor(
     private baseUrl: string,
     private apiKey: string,
-    private timeout: number = 30
+    private timeout: number = 30,
+    private options: ClientOptions = {},
   ) {}
+
+  /** Request init shared by every call. Auth headers are rejected in `headers` by the config schema. */
+  private init(auth: boolean, timeoutSeconds: number): RequestInit {
+    return {
+      headers: { ...this.options.headers, ...(auth ? { Authorization: `Bearer ${this.apiKey}` } : {}) },
+      signal: AbortSignal.timeout(timeoutSeconds * 1000),
+      // Bun-specific; OpenCode runs plugins on Bun.
+      ...(this.options.tls ? { tls: this.options.tls } : {}),
+    } as RequestInit
+  }
   
   private normalizeBaseUrl(): string {
     return normalizeBaseUrl(this.baseUrl)
@@ -128,9 +184,7 @@ export class LiteLLMClient {
     const url = `${this.normalizeBaseUrl()}/public/model_hub`
     
     try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(this.timeout * 1000),
-      })
+      const response = await fetch(url, this.init(false, this.timeout))
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)
@@ -152,10 +206,7 @@ export class LiteLLMClient {
     const url = `${this.normalizeBaseUrl()}/v1/model/info`
     
     try {
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${this.apiKey}` },
-        signal: AbortSignal.timeout(Math.max(this.timeout, 60) * 1000),
-      })
+      const response = await fetch(url, this.init(true, Math.max(this.timeout, 60)))
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)
@@ -169,7 +220,7 @@ export class LiteLLMClient {
         if (!key) continue
         const info = { ...(item.model_info || {}) }
         const efforts = extractReasoningEfforts(info, item.litellm_params)
-        if (efforts.length > 0) {
+        if (efforts !== undefined) {
           info.supports_reasoning_efforts = efforts
         }
         result[key] = info
@@ -190,10 +241,7 @@ export class LiteLLMClient {
     const url = `${this.normalizeBaseUrl()}/key/info`
     
     try {
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${this.apiKey}` },
-        signal: AbortSignal.timeout(this.timeout * 1000),
-      })
+      const response = await fetch(url, this.init(true, this.timeout))
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)

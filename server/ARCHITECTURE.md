@@ -147,8 +147,10 @@ For each endpoint the plugin registers one provider and its models.
     apiKey: "sk-...",
     // From endpoint.providerOptions (setCacheKey goes into compatibility below):
     // timeout, chunkTimeout, headerTimeout (milliseconds), encoding,
-    // cache: { ttl }                                 // from providerOptions.cacheTTL
+    // cache: { ttl, warming }                        // from providerOptions.cacheTTL / cacheWarming
+    // tls: { cert, key, passphrase }                 // PEM, read from providerOptions.tls at startup
   },
+  headers: { ... },                                   // only with providerOptions.headers
   compatibility: { supportsPromptCacheKey: true }     // only with providerOptions.setCacheKey
 }
 ```
@@ -158,11 +160,12 @@ For each endpoint the plugin registers one provider and its models.
 ```typescript
 {
   id: "claude-sonnet-5", modelID: "claude-sonnet-5", providerID: "my-litellm",
-  name: "claude-sonnet-5",
+  name: "claude-sonnet-5",                     // model_info.display_name when set
   package: "@opencode/ai/providers/anthropic",   // Claude models only
+  // mode "responses" models: package: "@opencode/ai/providers/openai-compatible/responses"
   // image_generation models (when enabled): type: "image",
   //   package: "@opencode/ai/providers/openai-compatible/images", output: ["image"], no variants
-  capabilities: { tools, input: [...], output: [...] },
+  capabilities: { tools, input: [...], output: [...], temperature },  // temperature only when LiteLLM lists the params; modelCapabilities applied last
   cost: [{ input, output, cache: { read, write } }],        // USD per million tokens
   limit: { context, input, output },
   variants: [...],
@@ -175,9 +178,14 @@ For each endpoint the plugin registers one provider and its models.
 | Route | Models | Package | Reasoning variants |
 |-------|--------|---------|--------------------|
 | OpenAI-compatible | Everything else | provider default | `reasoningEffort` per level LiteLLM reports |
+| Responses | LiteLLM `mode: "responses"` (OpenAI `-pro`, Codex, deep-research), unless Anthropic | `@opencode/ai/providers/openai-compatible/responses`, set on the model | `reasoningEffort` per level LiteLLM reports |
 | Anthropic-native | Models matching `anthropicModels` (default `claude-*`) | set on the model | Built from LiteLLM's thinking flags |
 
-Of the two routes, only the Anthropic-native one gets prompt-cache breakpoints (`cache_control`) from OpenCode by default; the OpenAI-compatible chat route sends none unless a model is marked with `compatibility.cacheFormat: "anthropic"` (OpenCode v2.1+, set for models matching `cacheBreakpointModels`). That is why Claude models use their own route. The gateway must expose `POST <baseUrl>/v1/messages` for this to work. For the configuration field, when configuring which models use the Anthropic route, [read here](../docs/CONFIGURATION.md#anthropicmodels-optional).
+The levels come from the model hub's `supported_reasoning_efforts`, which LiteLLM resolves for every deployment of the group and intersects. For older gateways without that field, `fetch.ts` resolves the per-level flags with the same rules.
+
+LiteLLM would bridge Chat Completions to the Responses API for `mode: "responses"` models, but the bridge does not carry reasoning between turns. The Responses route runs stateless (`store: false`) and sends encrypted reasoning back with each request.
+
+Of the two routes, only the Anthropic-native one gets prompt-cache breakpoints (`cache_control`) from OpenCode by default; the OpenAI-compatible chat route sends none unless a model is marked with `compatibility.cacheFormat: "anthropic"` (OpenCode v2.1+, set for models matching `cacheBreakpointModels` and for models whose LiteLLM `supported_openai_params` list `cache_control`). That is why Claude models use their own route. The gateway must expose `POST <baseUrl>/v1/messages` for this to work. For the configuration field, when configuring which models use the Anthropic route, [read here](../docs/CONFIGURATION.md#anthropicmodels-optional).
 
 Anthropic variants follow what LiteLLM reports in `/v1/model/info`:
 
@@ -219,7 +227,7 @@ They differ in output: the plugin targets the V2 model format, the Python tool t
 ## Future Enhancements
 
 1. **Hot Reload**: Watch `server.json` for changes and call `ctx.provider.reload()` without a restart
-2. **Per-Model Overrides**: Allow config-level model customization, such as variant overrides
+2. **Per-Model Overrides**: Variant overrides (capability overrides exist: `modelCapabilities`)
 3. **Webhook Support**: Push notifications for budget alerts
 4. **Health Checks**: Periodic endpoint health monitoring
 5. **Multi-Provider Load Balancing**: Automatic failover between endpoints

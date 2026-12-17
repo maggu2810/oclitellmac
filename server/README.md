@@ -15,7 +15,7 @@ When looking for the overall design, data flows or the registered provider and m
 2. Fetch models from LiteLLM endpoints (`/public/model_hub` and `/v1/model/info`)
 3. Categorize models (chat, embedding, TTS, etc.)
 4. Disable non-chat models by default (per-endpoint category opt-in)
-5. Route each model to the OpenAI-compatible or the Anthropic-native route
+5. Route each model to the OpenAI-compatible, the Responses or the Anthropic-native route
 6. Register providers and models through `ctx.provider.transform`
 7. Track budget data via `/key/info` polling
 8. Write budget data to files for TUI consumption
@@ -34,6 +34,7 @@ plugins/oclitellmac/server/src/
 ├── filter.ts          # Disabled-model selection for non-chat categories
 ├── transform.ts       # Pipeline orchestration
 ├── match.ts           # Model ID glob matching
+├── endpoint.ts        # Per-endpoint helpers: TLS files, model include/exclude, capability overrides
 ├── toV2.ts            # Model entry → V2 Model.Info, per route
 ├── diagnostics.ts     # Request summaries for prompt-cache debugging
 ├── log.ts             # RotatingLog for server.log
@@ -71,7 +72,7 @@ When looking for the rationale and alternatives considered, [read here](../docs/
 
 #### `config.ts` - Configuration Schema
 - Defines Zod schemas for validation:
-  - `EndpointConfigSchema`: Per-endpoint settings (baseUrl, apiKey, categories, `anthropicModels`, `cacheBreakpointModels`, `providerOptions`)
+  - `EndpointConfigSchema`: Per-endpoint settings (baseUrl, apiKey, categories, `anthropicModels`, `cacheBreakpointModels`, `includeModels`/`excludeModels`, `modelCapabilities`, `providerOptions`)
   - `ServerConfigSchema`: Global options (timeout, polling interval, caching, diagnostics)
 - Loads and validates `server.json`
 - Provides typed config interfaces
@@ -88,7 +89,8 @@ For the field reference, when changing or adding configuration fields, [read her
   - `fetchModelInfo()`: GET `/v1/model/info` (requires Bearer token)
   - `fetchKeyInfo()`: GET `/key/info` (budget data)
 - Timeout handling with AbortController
-- Derives `supports_reasoning_efforts` from the `supports_<level>_reasoning_effort` flags
+- Sends the endpoint's `providerOptions.headers` and TLS client certificate with every request (the schema rejects auth headers there)
+- `extractReasoningEfforts()`: fallback effort levels from the `supports_<level>_reasoning_effort` flags, with LiteLLM's own polarity, for gateways whose model hub lacks `supported_reasoning_efforts`
 
 **Key Features**:
 - Configurable timeout (default: 30s)
@@ -97,7 +99,7 @@ For the field reference, when changing or adding configuration fields, [read her
 
 #### `categorize.ts` - Model Classification
 - `categorizeModel(name, mode)`: Determines model category
-  - Priority: API `mode` field → name heuristics → "chat" fallback
+  - Priority: API `mode` field (`responses` counts as chat) → name heuristics → "chat" fallback
 - `NON_CHAT_CATEGORIES`: Set of non-chat categories for filtering
 - `CATEGORY_LABEL`: Human-readable category descriptions
 
@@ -112,11 +114,17 @@ For the field reference, when changing or adding configuration fields, [read her
 #### `map.ts` - Field Mapping
 Maps LiteLLM API fields to the model entry structure:
 
-- `mapFlags(hub, info)`: Capability flags (tool_call, attachment, reasoning, temperature)
+- `mapFlags(hub, info)`: Capability flags (tool_call, attachment, reasoning)
+- `supportedParams(hub, info)`: LiteLLM's `supported_openai_params` (hub list, else `/v1/model/info`; empty means unknown)
+- `mapTemperature(hub, info)`: `true`/`false` from `supported_openai_params`, `undefined` when unknown
+- `mapCacheControl(hub, info)`: whether `supported_openai_params` lists `cache_control`
+- `mapResponses(hub, info)`: LiteLLM `mode: "responses"`
+- `mapDisplayName(info)`: operator-set `model_info.display_name`
+- `resolveEfforts(hub, info)`: the hub's `supported_reasoning_efforts` (LiteLLM's resolution across the model group), else the `fetch.ts` fallback
 - `mapModalities(hub, info)`: Input/output modality arrays
 - `mapCost(hub, info)`: Cost fields (input, output, cache_read, cache_write, context_over_200k)
 - `mapLimit(hub, info)`: Token limits (context, input, output)
-- `mapVariants(info)`: Reasoning-effort variants for the OpenAI-compatible route
+- `mapVariants(hub, info)`: Reasoning-effort variants for the OpenAI-compatible and Responses routes
 - `mapThinking(hub, info)`: Thinking capabilities for the Anthropic route (`adaptive` with effort levels, or `budget`)
 
 **Priority**: Uses `getFirst()` helper to prefer `/v1/model/info` over `/public/model_hub`
@@ -124,8 +132,8 @@ Maps LiteLLM API fields to the model entry structure:
 #### `build.ts` - Model Entry Builder
 - `buildModelEntry(hub, info, category)`: Constructs the model entry
 - Omits false/empty fields to keep the entry minimal
-- Always includes: `id`, `name`, `modalities`
-- Conditionally includes: capability flags (when true), `cost`, `limit`, `variants` and `thinking` (when available)
+- Always includes: `id`, `name` (`display_name` or the ID), `modalities`
+- Conditionally includes: capability flags (when true), `temperature` (when known), the routing hints `cache_control` and `responses` (when true), `cost`, `limit`, `variants` and `thinking` (when available)
 
 #### `filter.ts` - Disabled-Model Selection
 - `buildBlacklist(categories, enabledCategories)`: Returns `[modelId, category]` pairs for models to disable
@@ -152,14 +160,16 @@ hubEntries + infoMap
 
 #### `match.ts` - Model ID Matching
 - `matchesAny(id, patterns)`: Case-insensitive glob match where `*` is the only wildcard
-- Used with `anthropicModels` to choose each model's route, and with `cacheBreakpointModels` to mark OpenAI-compatible models for cache breakpoints
+- Used with `anthropicModels` to choose each model's route, with `cacheBreakpointModels` to mark OpenAI-compatible models for cache breakpoints, and by `endpoint.ts` for `includeModels`/`excludeModels` and `modelCapabilities`
 
 #### `toV2.ts` - V2 Conversion
 - `toModelInfo(providerKey, entry, options)`: Converts a model entry to a V2 `Model.Info`
-- Options: `enabled`, `anthropic` (route), `providerSetsCacheKey` (the provider sets `supportsPromptCacheKey`; Anthropic-route models turn it off), `cacheBreakpoints` (OpenAI-compatible route only: `compatibility.cacheFormat: "anthropic"`)
+- Options: `enabled`, `anthropic` (route), `providerSetsCacheKey` (the provider sets `supportsPromptCacheKey`; Anthropic-route models turn it off), `cacheBreakpoints` (OpenAI-compatible route only: `compatibility.cacheFormat: "anthropic"`; also set when the entry has `cache_control`), `capabilities` (overrides applied last)
 - Anthropic route: sets the `package` on the model and builds variants from `entry.thinking`
-- OpenAI-compatible route: variants use `reasoningEffort`
-- Costs, limits and capabilities are identical on both routes
+- Responses route (`entry.responses`, unless Anthropic or image): `package` is `@opencode/ai/providers/openai-compatible/responses`; no cache breakpoints
+- OpenAI-compatible and Responses routes: variants use `reasoningEffort`
+- `capabilities.temperature` is set when the entry knows it
+- Costs, limits and capabilities are identical on all routes
 
 #### `log.ts` - Rotating Log
 - `RotatingLog(file, maxBytes)`: appends lines, serialized, and moves the file to `<file>.1` once it exceeds `maxBytes` (2 MiB for `server.log`); IO errors are swallowed

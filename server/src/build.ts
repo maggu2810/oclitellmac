@@ -3,7 +3,18 @@
  */
 
 import type { Category } from "./categorize";
-import { mapCost, mapFlags, mapLimit, mapModalities, mapThinking, mapVariants } from "./map";
+import {
+	mapCacheControl,
+	mapCost,
+	mapDisplayName,
+	mapFlags,
+	mapLimit,
+	mapModalities,
+	mapResponses,
+	mapTemperature,
+	mapThinking,
+	mapVariants,
+} from "./map";
 
 type AnyRecord = Record<string, any>;
 
@@ -21,7 +32,7 @@ export function buildModelEntry(
 	const modelId: string = hub.model_group;
 	const model: AnyRecord = {
 		id: modelId,
-		name: modelId,
+		name: mapDisplayName(info) ?? modelId,
 	};
 
 	// All models discovered from a live LiteLLM proxy are known-good/active;
@@ -37,6 +48,20 @@ export function buildModelEntry(
 		if (value) {
 			model[key] = value;
 		}
+	}
+
+	// Sampling temperature: true/false when LiteLLM lists its parameters, unset when unknown.
+	const temperature = mapTemperature(hub, info);
+	if (temperature !== undefined) {
+		model.temperature = temperature;
+	}
+
+	// Routing hints, read by toV2.ts.
+	if (mapCacheControl(hub, info)) {
+		model.cache_control = true;
+	}
+	if (mapResponses(hub, info)) {
+		model.responses = true;
 	}
 
 	// Modalities (always populated — at minimum ["text"] for both).
@@ -55,7 +80,7 @@ export function buildModelEntry(
 	}
 
 	// Reasoning-effort variants (omit entirely if LiteLLM reports none).
-	const variants = mapVariants(info);
+	const variants = mapVariants(hub, info);
 	if (variants !== undefined) {
 		model.variants = variants;
 	}

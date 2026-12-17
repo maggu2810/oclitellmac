@@ -2,11 +2,12 @@ import type { Model, Plugin, Provider } from "@opencode/plugin"
 import path from "path"
 import { loadConfig, getConfigPath } from "./config"
 import { getStateDir } from "./paths"
-import { ANTHROPIC_PACKAGE, toModelInfo } from "./toV2"
+import { ANTHROPIC_PACKAGE, RESPONSES_PACKAGE, toModelInfo } from "./toV2"
 import { matchesAny } from "./match"
 import { firstDivergence, summarizeRequest } from "./diagnostics"
 import { randomUUID } from "crypto"
-import { LiteLLMClient, groupByBaseUrl, normalizeBaseUrl, type ModelHubEntry } from "./fetch"
+import { LiteLLMClient, groupByBaseUrl, normalizeBaseUrl, type ClientOptions, type ModelHubEntry } from "./fetch"
+import { readTls, mergeCapabilities, selectModels } from "./endpoint"
 import { transformModels } from "./transform"
 import { buildBlacklist } from "./filter"
 import type { Category } from "./categorize"
@@ -83,21 +84,36 @@ export default {
     type Endpoint = (typeof config.endpoints)[number]
     type Loaded = { entry: { info: Provider.Info; models: Model.Info[] }; name: string; client: LiteLLMClient }
 
-    const enabledEndpoints = config.endpoints.filter((endpoint) => {
-      if (!endpoint.enabled) log(`Skipping disabled endpoint: ${endpoint.providerKey}`)
-      return endpoint.enabled
-    })
+    // Client certificates are read once; an endpoint whose files cannot be read is skipped.
+    const clientOptions = new Map<string, ClientOptions>()
+    const enabledEndpoints: Endpoint[] = []
+    for (const endpoint of config.endpoints) {
+      if (!endpoint.enabled) {
+        log(`Skipping disabled endpoint: ${endpoint.providerKey}`)
+        continue
+      }
+      const { headers, tls } = endpoint.providerOptions ?? {}
+      const pem = tls ? await readTls(tls).catch((error: unknown) => error as Error) : undefined
+      if (pem instanceof Error) {
+        log(`Skipping endpoint ${endpoint.providerKey}: cannot read its TLS client certificate: ${pem.message}`)
+        continue
+      }
+      clientOptions.set(endpoint.providerKey, { headers, tls: pem })
+      enabledEndpoints.push(endpoint)
+    }
 
     // /public/model_hub is identical for every endpoint of a gateway, so it is fetched once per base URL.
     const hubs = new Map<string, Promise<ModelHubEntry[]>>()
     for (const [baseUrl, group] of groupByBaseUrl(enabledEndpoints)) {
-      const hub = new LiteLLMClient(group[0].baseUrl, group[0].apiKey, timeout).fetchModelHub()
+      const first = group[0]
+      const hub = new LiteLLMClient(first.baseUrl, first.apiKey, timeout, clientOptions.get(first.providerKey)).fetchModelHub()
       hub.catch(() => {})
       hubs.set(baseUrl, hub)
     }
 
     const loadEndpoint = async (endpoint: Endpoint): Promise<Loaded | undefined> => {
-      const client = new LiteLLMClient(endpoint.baseUrl, endpoint.apiKey, timeout)
+      const transport = clientOptions.get(endpoint.providerKey) ?? {}
+      const client = new LiteLLMClient(endpoint.baseUrl, endpoint.apiKey, timeout, transport)
       let models: Record<string, any> = {}
       let categories = new Map<string, Category>()
 
@@ -134,7 +150,23 @@ export default {
       )
       const disabled = new Set(buildBlacklist(categories, enabledCategories).map(([modelId]) => modelId))
       const name = endpoint.providerName ?? formatProviderName(endpoint.providerKey)
-      const { setCacheKey, cacheTTL, ...settingsOptions } = endpoint.providerOptions ?? {}
+      const {
+        setCacheKey,
+        cacheTTL,
+        cacheWarming,
+        headers: _headers,
+        tls: _tls,
+        ...settingsOptions
+      } = endpoint.providerOptions ?? {}
+      const cache = {
+        ...(cacheTTL ? { ttl: cacheTTL as Provider.CacheTTL } : {}),
+        ...(cacheWarming !== undefined ? { warming: cacheWarming } : {}),
+      }
+      const selected = selectModels(Object.values(models), endpoint.includeModels, endpoint.excludeModels)
+      if (selected.length < Object.keys(models).length)
+        log(
+          `${endpoint.providerKey}: ${Object.keys(models).length - selected.length} models filtered out by includeModels/excludeModels`,
+        )
 
       return {
         name,
@@ -149,17 +181,20 @@ export default {
               baseURL: `${endpoint.baseUrl.replace(/\/v1\/?$/, "").replace(/\/$/, "")}/v1`,
               apiKey: endpoint.apiKey,
               ...settingsOptions,
-              ...(cacheTTL ? { cache: { ttl: cacheTTL as Provider.CacheTTL } } : {}),
+              ...(Object.keys(cache).length > 0 ? { cache } : {}),
+              ...(transport.tls ? { tls: transport.tls } : {}),
             },
+            ...(transport.headers ? { headers: transport.headers } : {}),
             ...(setCacheKey ? { compatibility: { supportsPromptCacheKey: true } } : {}),
           },
-          models: Object.values(models).map((entry) =>
+          models: selected.map((entry) =>
             toModelInfo(endpoint.providerKey, entry, {
               enabled: !disabled.has(entry.id),
               image: categories.get(entry.id) === "image_generation",
               anthropic: matchesAny(entry.id, endpoint.anthropicModels),
               providerSetsCacheKey: setCacheKey,
               cacheBreakpoints: matchesAny(entry.id, endpoint.cacheBreakpointModels),
+              capabilities: mergeCapabilities(entry.id, endpoint.modelCapabilities),
             }),
           ),
         },
@@ -176,11 +211,12 @@ export default {
     })
 
     log(`Provider injection complete: ${entries.length}/${config.endpoints.length} endpoints`)
-    entries.forEach((entry) =>
+    entries.forEach((entry) => {
+      const count = (pkg: string) => entry.models.filter((model) => model.package === pkg).length
       log(
-        `${entry.info.id}: ${entry.models.filter((model) => model.package === ANTHROPIC_PACKAGE).length}/${entry.models.length} models use the Anthropic route`,
-      ),
-    )
+        `${entry.info.id}: ${count(ANTHROPIC_PACKAGE)}/${entry.models.length} models use the Anthropic route, ${count(RESPONSES_PACKAGE)} the Responses route`,
+      )
+    })
 
     await ctx.provider.transform((editor) => {
       entries.forEach((entry) => editor.add(entry))

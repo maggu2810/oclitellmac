@@ -56,6 +56,8 @@ function modeToCategory(mode: string): Category | null {
 		video_generation: "video_generation",
 		rerank: "ranking",
 		moderations: "router",
+		// Chat models LiteLLM serves through the Responses API (see map.ts mapResponses()).
+		responses: "chat",
 	};
 	return mapping[mode] ?? null;
 }

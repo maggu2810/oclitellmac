@@ -108,6 +108,9 @@ Each endpoint in the `endpoints` array supports the following fields:
 | `enableAllCategories` | boolean | ❌ | Default: `false`. Enable all non-chat models |
 | `anthropicModels` | string[] | ❌ | Default: `["claude-*"]`. Model ID patterns that use the Anthropic-native route (see [`anthropicModels`](#anthropicmodels-optional)) |
 | `cacheBreakpointModels` | string[] | ❌ | Default: `[]`. Model ID patterns that stay on the OpenAI-compatible route but get prompt-cache breakpoints (see [`cacheBreakpointModels`](#cachebreakpointmodels-optional)) |
+| `includeModels` | string[] | ❌ | Only models matching one of these patterns are registered. Unset registers all (see [`includeModels` / `excludeModels`](#includemodels--excludemodels-optional)) |
+| `excludeModels` | string[] | ❌ | Default: `[]`. Models matching one of these patterns are not registered; wins over `includeModels` |
+| `modelCapabilities` | object | ❌ | Default: `{}`. Capability corrections per model pattern (see [`modelCapabilities`](#modelcapabilities-optional)) |
 
 ### Field Details
 
@@ -222,10 +225,11 @@ Default: `false` (only chat models enabled)
 #### `providerOptions` (optional)
 
 Timeout and encoding fields are forwarded into the provider's `settings`, alongside
-`baseURL` and `apiKey`. Timeouts are in milliseconds. `cacheTTL` becomes the provider's
-`settings.cache.ttl`. `setCacheKey` is set once on
+`baseURL` and `apiKey`. Timeouts are in milliseconds. `cacheTTL` and `cacheWarming` become the
+provider's `settings.cache.ttl` and `settings.cache.warming`. `setCacheKey` is set once on
 the provider as `compatibility.supportsPromptCacheKey`, and models on the Anthropic route
-turn it off again.
+turn it off again. `headers` and `tls` apply to OpenCode's model requests and to the plugin's
+own requests to the gateway (model discovery and budget polling).
 
 ```json
 "providerOptions": {
@@ -245,15 +249,45 @@ turn it off again.
 | `encoding` | `"zstd"` \| `"gzip"` \| `"none"` | Compression of JSON request bodies (OpenCode v2.1+). Only set it for a gateway known to decode `Content-Encoding` on requests; otherwise requests fail. Unset sends plain JSON. |
 | `setCacheKey` | boolean | Send OpenAI's `prompt_cache_key` on OpenAI-compatible models. It has no effect on Anthropic prompt caching, and is ignored for models on the Anthropic route. |
 | `cacheTTL` | string | Prompt-cache lifetime such as `"5m"` or `"1h"` (`<number>` + `ms`, `s`, `m`, `h` or `d`; OpenCode v2.2+), sent as given. Unset uses the provider default. See [Prompt cache lifetime](#prompt-cache-lifetime). |
+| `cacheWarming` | boolean \| object | Keep-alive requests that stop the prompt cache from expiring between prompts (OpenCode v2.5+). `true`, or `{ "interval": "auto" \| "<duration>", "duration": "<duration>" }` with durations such as `"4 minutes"`. Overrides OpenCode's top-level `warming` for this endpoint. Every ping is a billed request. See [Cache warming](#cache-warming). |
+| `headers` | object | Extra HTTP headers for every request to this endpoint, such as Cloudflare Access or gateway tokens. `Authorization` and `x-api-key` are rejected; the key always comes from `apiKey`. |
+| `tls` | object | Client certificate for gateways that require mutual TLS (OpenCode v2.5+): `cert` or `certFile`, `key` or `keyFile`, and an optional `passphrase`. `cert`/`key` hold PEM text, `certFile`/`keyFile` an absolute path the plugin reads at startup. An endpoint whose files cannot be read is skipped. See [Mutual TLS](#mutual-tls). |
 
 All fields are optional and omitted from the generated provider config when
 not set.
+
+##### Mutual TLS
+
+```json
+"providerOptions": {
+  "tls": {
+    "certFile": "/home/me/.config/oclitellmac/client.pem",
+    "keyFile": "/home/me/.config/oclitellmac/client.key"
+  }
+}
+```
+
+The plugin reads the files once at startup; restart OpenCode after replacing them. OpenCode has
+no setting for a custom CA, so the gateway's server certificate must be trusted by the system
+(or by `NODE_EXTRA_CA_CERTS`).
+
+##### Cache warming
+
+OpenCode can send a short keep-alive request in an idle session so the prompt cache does not
+expire before your next prompt. With `"interval": "auto"` (the default) it pings at 90% of the
+cache lifetime: `cacheTTL`, or 4 minutes when unset. It stops after `duration` (default
+`"30 minutes"`) without a real request, and does not warm at all when the cache outlives that
+window, such as with `cacheTTL: "1h"`. Each ping reads the cached prefix and is billed like any
+request, so warming pays off only when a cache write costs more than the pings that avoid it.
+OpenCode's top-level `warming` setting turns it on for all providers; `cacheWarming: false`
+turns it off for this endpoint.
 
 #### `anthropicModels` (optional)
 
 Glob patterns (`*` wildcard, case-insensitive) matched against model IDs.
 Matching models use OpenCode's Anthropic-native Messages route (`/v1/messages`)
-instead of the OpenAI-compatible chat route. They stay under the same provider,
+instead of the OpenAI-compatible chat route. The Anthropic route also wins over the Responses
+route (see [Responses API models](#responses-api-models)). They stay under the same provider,
 with the same `apiKey` and `baseURL`, so the model picker and budget display do
 not change.
 
@@ -290,6 +324,67 @@ Do not list models from providers that cache automatically, such as OpenAI or Ge
 the markers are useless, and for Gemini LiteLLM turns them into paid explicit caching. Models
 matching `anthropicModels` already get breakpoints and are not affected. The default `[]`
 changes nothing.
+
+Models whose LiteLLM metadata lists `cache_control` among `supported_openai_params` get
+breakpoints without a pattern. LiteLLM lists it for its Anthropic and Azure AI providers, which
+accept the markers. Claude on Bedrock or Vertex accepts them too but is not listed; use
+`anthropicModels` or this option for those. Models on the [Responses route](#responses-api-models)
+never get breakpoints: the Responses API caches by prefix.
+
+#### `includeModels` / `excludeModels` (optional)
+
+Glob patterns, matched like `anthropicModels`, that decide which models of the gateway this
+endpoint registers. A model is registered when it matches `includeModels` (or that is unset) and
+matches no `excludeModels` pattern. Use them to split one gateway into several providers, for
+example one endpoint per key with different model sets:
+
+```json
+{ "providerKey": "litellm-prod", "includeModels": ["prod/*"], "excludeModels": ["*-canary"] }
+```
+
+Filtered models are not registered at all, unlike non-chat categories, which are registered but
+disabled. An empty `includeModels` list registers nothing.
+
+#### `modelCapabilities` (optional)
+
+Corrections for capabilities LiteLLM reports wrongly or not at all, keyed by model pattern.
+Each value may set `tools` (boolean), `temperature` (boolean), and `input` / `output` (arrays of
+`text`, `image`, `audio`, `video`, `pdf`); they replace what the plugin derived from LiteLLM.
+When several patterns match a model, later entries override earlier ones field by field.
+
+```json
+"modelCapabilities": {
+  "gpt-*": { "temperature": false },
+  "my-vision-alias": { "input": ["text", "image"] }
+}
+```
+
+Prefer fixing the metadata on the gateway (`model_info` in the LiteLLM config) when you operate
+it: that fixes every client.
+
+#### Model metadata from LiteLLM
+
+The plugin builds each model from `/public/model_hub` and `/v1/model/info`. Besides limits,
+costs and modalities it reads:
+
+- **Name**: `model_info.display_name` when the gateway operator set one, otherwise the model ID.
+- **Temperature**: when LiteLLM lists the model's `supported_openai_params`, the model is marked
+  as accepting `temperature` or not. OpenCode then drops a configured temperature for models that
+  reject it, such as OpenAI's o-series. Without the list the support stays unknown and OpenCode
+  sends what the agent sets.
+- **Reasoning-effort variants**: `supported_reasoning_efforts` from the model hub, which LiteLLM
+  resolves per deployment and intersects across the model group. Older LiteLLM versions do not
+  report it; then the plugin resolves the `supports_<level>_reasoning_effort` flags with
+  LiteLLM's rules (`medium`/`high` always, `minimal`/`low` unless turned off, other levels only
+  when turned on, an explicit `reasoning_effort_levels` list wins).
+
+#### Responses API models
+
+Models LiteLLM reports with `mode: "responses"` (for example OpenAI's `-pro` and Codex models)
+use OpenCode's Open Responses route (`@opencode/ai/providers/openai-compatible/responses`,
+`<baseUrl>/v1/responses`) instead of Chat Completions. LiteLLM would bridge Chat Completions to
+the Responses API for them, but the bridge does not carry reasoning between turns; the Responses
+route sends it back encrypted (`store: false`). Models on the Anthropic route stay there.
 
 ##### Prompt cache lifetime
 

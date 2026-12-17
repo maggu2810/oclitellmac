@@ -38,7 +38,8 @@ function getFirst(...sources: Array<[AnyRecord, string]>): any {
  *     tool_call   — supports_function_calling / supports_parallel_function_calling
  *     attachment  — supports_vision (image input)
  *     reasoning   — supports_reasoning
- *     temperature — no LiteLLM source; True for all chat models
+ *
+ * `temperature` is not a flag here; see mapTemperature().
  *
  * 'interleaved' is intentionally omitted: there is no reliable LiteLLM
  * source for which provider-specific field name reasoning text should be
@@ -59,8 +60,53 @@ export function mapFlags(
 		tool_call: toolCall,
 		attachment: attachment,
 		reasoning: reasoning,
-		temperature: true, // all chat-capable models support temperature
 	};
+}
+
+/**
+ * The OpenAI request parameters LiteLLM accepts for this model, or `undefined` when unknown.
+ *
+ * The model-hub value describes the whole group; LiteLLM defaults it to `[]`, so an empty list
+ * means "unknown" and falls back to the deployment's `/v1/model/info` value, which is `null`
+ * when LiteLLM cannot resolve the provider.
+ */
+export function supportedParams(hub: AnyRecord, info: AnyRecord): string[] | undefined {
+	for (const value of [hub.supported_openai_params, info.supported_openai_params]) {
+		if (Array.isArray(value) && value.length > 0) return value;
+	}
+	return undefined;
+}
+
+/**
+ * Whether the model accepts a sampling temperature: `true`/`false` when LiteLLM lists its
+ * supported parameters, `undefined` when unknown. OpenCode drops a configured temperature only
+ * for `false` and otherwise sends what the agent sets, so an explicit `false` keeps requests to
+ * models such as OpenAI's o-series from being rejected.
+ */
+export function mapTemperature(hub: AnyRecord, info: AnyRecord): boolean | undefined {
+	const params = supportedParams(hub, info);
+	return params === undefined ? undefined : params.includes("temperature");
+}
+
+/**
+ * Whether LiteLLM forwards Anthropic-style `cache_control` markers for this model on
+ * Chat Completions. LiteLLM lists `cache_control` only for providers that take it
+ * (Anthropic, Azure AI). Bedrock and Vertex Claude also take markers without listing them;
+ * those are covered by the Anthropic route or `cacheBreakpointModels`.
+ */
+export function mapCacheControl(hub: AnyRecord, info: AnyRecord): boolean {
+	return supportedParams(hub, info)?.includes("cache_control") === true;
+}
+
+/** LiteLLM's mode for models it serves through the OpenAI Responses API. */
+export function mapResponses(hub: AnyRecord, info: AnyRecord): boolean {
+	return (hub.mode ?? info.mode) === "responses";
+}
+
+/** An operator-set `model_info.display_name`, if it is a usable label. */
+export function mapDisplayName(info: AnyRecord): string | undefined {
+	const name = typeof info.display_name === "string" ? info.display_name.trim() : "";
+	return name.length > 0 ? name : undefined;
 }
 
 /**
@@ -183,17 +229,28 @@ export function mapCost(hub: AnyRecord, info: AnyRecord): AnyRecord | null {
 }
 
 /**
- * Build the OpenCode `variants` map from LiteLLM's reasoning-effort support
- * flags (see `fetch.ts` for how `supports_reasoning_efforts` is derived from
- * `/v1/model/info`'s `supports_<level>_reasoning_effort` boolean fields).
+ * Reasoning-effort levels for the model group. Prefers LiteLLM's own resolution
+ * (`supported_reasoning_efforts` on `/public/model_hub`), which also intersects
+ * the levels of every deployment in the group; falls back to the per-deployment
+ * flags `fetch.ts` resolves into `supports_reasoning_efforts`.
+ */
+export function resolveEfforts(hub: AnyRecord, info: AnyRecord): string[] | undefined {
+	if (Array.isArray(hub.supported_reasoning_efforts)) return hub.supported_reasoning_efforts;
+	return Array.isArray(info.supports_reasoning_efforts) ? info.supports_reasoning_efforts : undefined;
+}
+
+/**
+ * Build the OpenCode `variants` map from the resolved reasoning-effort levels
+ * (see resolveEfforts()).
  *
  * Returns `undefined` (rather than an empty object) when no levels are
  * reported, so callers can omit the `variants` key entirely.
  */
 export function mapVariants(
+	hub: AnyRecord,
 	info: AnyRecord,
 ): Record<string, { reasoningEffort: string }> | undefined {
-	const efforts: string[] | undefined = info.supports_reasoning_efforts;
+	const efforts = resolveEfforts(hub, info);
 	if (!efforts || efforts.length === 0) {
 		return undefined;
 	}
@@ -247,7 +304,7 @@ export type Thinking = { mode: "adaptive"; efforts: string[] } | { mode: "budget
  */
 export function mapThinking(hub: AnyRecord, info: AnyRecord): Thinking | undefined {
 	if (info.supports_adaptive_thinking === true) {
-		const reported = new Set<string>(info.supports_reasoning_efforts ?? []);
+		const reported = new Set<string>(resolveEfforts(hub, info) ?? []);
 		return {
 			mode: "adaptive",
 			efforts: ANTHROPIC_EFFORT_LEVELS.filter(
