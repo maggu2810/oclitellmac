@@ -147,7 +147,8 @@ fields may contain references, which follow OpenCode's own config rules:
 | `{file:path}` | The file's content with leading and trailing whitespace removed. A relative path is relative to the directory of `server.json`; `~/` is your home directory. |
 | `{env:VAR}` | The value of the environment variable `VAR` in the OpenCode process. |
 
-A reference can be part of a longer value, such as `"https://{env:LITELLM_HOST}"`. Other fields
+A value can hold several references mixed with text, such as
+`"https://{env:LITELLM_HOST}/{env:LITELLM_PATH}"` or `"{env:TEAM}-{file:token.txt}"`. Other fields
 are not resolved. The plugin resolves references once at startup; restart OpenCode after changing
 a file or variable.
 

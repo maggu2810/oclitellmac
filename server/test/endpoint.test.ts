@@ -46,6 +46,13 @@ test("{file:} and {env:} references resolve with OpenCode's path rules", async (
     tls: { cert: "CERT", key: "KEY $& $1" },
   })
   expect(await resolveReferences({ ...endpoint, apiKey: "plain" }, dir, {})).toEqual({ ...endpoint, apiKey: "plain" })
+  const mixed = await resolveReferences(
+    { ...endpoint, baseUrl: "{env:A}/{env:B}/{env:C}", apiKey: "{env:A}-{file:key.txt}-{env:A}" },
+    dir,
+    { A: "x", B: "y", C: "z" },
+  )
+  expect(mixed.baseUrl).toBe("x/y/z")
+  expect(mixed.apiKey).toBe("x-sk-secret-x")
 })
 
 test("unresolvable references are errors, not empty values", async () => {
