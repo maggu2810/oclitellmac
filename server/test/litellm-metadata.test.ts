@@ -154,3 +154,9 @@ test("model info flags win over the model hub's any-deployment flags", () => {
     "temperature",
   ])
 })
+
+test("Claude behind an alias gets cache breakpoints from its upstream model", () => {
+  const entry = (info: Record<string, unknown>) => buildModelEntry({ model_group: "team-default" }, info, "chat")
+  expect(entry({ upstream_model: "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0" }).cache_control).toBe(true)
+  expect(entry({ upstream_model: "openai/gpt-5" }).cache_control).toBeUndefined()
+})

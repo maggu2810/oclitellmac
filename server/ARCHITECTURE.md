@@ -194,7 +194,7 @@ The levels come from the model hub's `supported_reasoning_efforts`, which LiteLL
 
 LiteLLM would bridge Chat Completions to the Responses API for `mode: "responses"` models, but the bridge does not carry reasoning between turns. The Responses route runs stateless (`store: false`) and sends encrypted reasoning back with each request.
 
-Of the two routes, only the Anthropic-native one gets prompt-cache breakpoints (`cache_control`) from OpenCode by default; the OpenAI-compatible chat route sends none unless a model is marked with `compatibility.cacheFormat: "anthropic"` (OpenCode v2.1+, set for models matching `cacheBreakpointModels` and for models whose LiteLLM `supported_openai_params` list `cache_control`). That is why Claude models use their own route. The gateway must expose `POST <baseUrl>/v1/messages` for this to work. For the configuration field, when configuring which models use the Anthropic route, [read here](../docs/CONFIGURATION.md#anthropicmodels-optional).
+Of the two routes, only the Anthropic-native one gets prompt-cache breakpoints (`cache_control`) from OpenCode by default; the OpenAI-compatible chat route sends none unless a model is marked with `compatibility.cacheFormat: "anthropic"` (OpenCode v2.1+, set for models matching `cacheBreakpointModels` and for models whose LiteLLM `supported_openai_params` list `cache_control` or whose upstream model contains `claude`). That is why Claude models use their own route. The gateway must expose `POST <baseUrl>/v1/messages` for this to work. For the configuration field, when configuring which models use the Anthropic route, [read here](../docs/CONFIGURATION.md#anthropicmodels-optional).
 
 Anthropic variants follow what LiteLLM reports in `/v1/model/info`:
 

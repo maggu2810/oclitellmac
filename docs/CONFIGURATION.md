@@ -356,8 +356,9 @@ changes nothing.
 
 Models whose LiteLLM metadata lists `cache_control` among `supported_openai_params` get
 breakpoints without a pattern. LiteLLM lists it for its Anthropic and Azure AI providers, which
-accept the markers. Claude on Bedrock or Vertex accepts them too but is not listed; use
-`anthropicModels` or this option for those. Models on the [Responses route](#responses-api-models)
+accept the markers. Claude on Bedrock or Vertex accepts them too but is not listed, so a model
+whose deployment's upstream model (`litellm_params.model`) contains `claude` gets them as well.
+Use this option for other models. Models on the [Responses route](#responses-api-models)
 never get breakpoints: the Responses API caches by prefix.
 
 #### `includeModels` / `excludeModels` (optional)

@@ -99,10 +99,13 @@ export function mapTemperature(hub: AnyRecord, info: AnyRecord): boolean | undef
 /**
  * Whether LiteLLM forwards Anthropic-style `cache_control` markers for this model on
  * Chat Completions. LiteLLM lists `cache_control` only for providers that take it
- * (Anthropic, Azure AI). Bedrock and Vertex Claude also take markers without listing them;
- * those are covered by the Anthropic route or `cacheBreakpointModels`.
+ * (Anthropic, Azure AI). Bedrock and Vertex Claude also take markers without listing them
+ * (`llms/bedrock/chat/converse_transformation.py`, `llms/vertex_ai/vertex_ai_partner_models/anthropic/`),
+ * so a deployment whose upstream model names Claude counts too, as in OpenCode's built-in
+ * LiteLLM provider. This reaches Claude models behind aliases that `anthropicModels` misses.
  */
 export function mapCacheControl(hub: AnyRecord, info: AnyRecord): boolean {
+	if (typeof info.upstream_model === "string" && info.upstream_model.toLowerCase().includes("claude")) return true;
 	return supportedParams(hub, info)?.includes("cache_control") === true;
 }
 

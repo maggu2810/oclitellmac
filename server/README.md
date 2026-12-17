@@ -120,7 +120,7 @@ Maps LiteLLM API fields to the model entry structure:
 - `mapFlags(hub, info)`: Capability flags (tool_call, attachment, reasoning); the merged `/v1/model/info` value wins, the hub's any-deployment flag is the fallback
 - `supportedParams(hub, info)`: LiteLLM's `supported_openai_params` (hub list, else `/v1/model/info`; empty means unknown)
 - `mapTemperature(hub, info)`: `true`/`false` from `supported_openai_params`, `undefined` when unknown
-- `mapCacheControl(hub, info)`: whether `supported_openai_params` lists `cache_control`
+- `mapCacheControl(hub, info)`: whether `supported_openai_params` lists `cache_control` or the upstream model names Claude (Bedrock and Vertex Claude take markers without listing them)
 - `mapResponses(hub, info)`: LiteLLM `mode: "responses"`
 - `mapDisplayName(info)`: operator-set `model_info.display_name`
 - `resolveEfforts(hub, info)`: the hub's `supported_reasoning_efforts` (LiteLLM's resolution across the model group), else the `fetch.ts` fallback

@@ -100,7 +100,7 @@ export const EndpointConfigSchema = z.object({
   // Glob patterns for models that stay on the OpenAI-compatible route but get Anthropic-style
   // cache_control breakpoints (`compatibility.cacheFormat: "anthropic"`). Models matching
   // `anthropicModels` already get breakpoints and are not affected. Models whose LiteLLM
-  // `supported_openai_params` list `cache_control` get them without a pattern.
+  // `supported_openai_params` list `cache_control`, or whose upstream model names Claude, get them without a pattern.
   cacheBreakpointModels: z.array(ModelPatternSchema).optional().default([]),
   // Only models matching one of these patterns are registered. Unset registers all.
   includeModels: z.array(ModelPatternSchema).optional(),
