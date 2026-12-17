@@ -171,10 +171,8 @@ export function mapModalities(
  *     cost.output         number   required
  *     cost.cache_read     number?  optional
  *     cost.cache_write    number?  optional
- *     cost.context_over_200k.input    number   (required inside the sub-struct)
- *     cost.context_over_200k.output   number   (required inside the sub-struct)
- *     cost.context_over_200k.cache_read  number?
- *     cost.context_over_200k.cache_write number?
+ *     cost.tiers[]        { size, input, output, cache_read?, cache_write? }
+ *                         prices above `size` context tokens (see mapCostTiers)
  *
  * All values are converted from LiteLLM's USD-per-single-token convention
  * to OpenCode's USD-per-million-token convention — see
@@ -216,27 +214,58 @@ export function mapCost(hub: AnyRecord, info: AnyRecord): AnyRecord | null {
 		cost.cache_write = cacheWrite * USD_PER_TOKEN_TO_PER_MILLION;
 	}
 
-	// Extended context cost tier.
-	// LiteLLM uses "above_128k" in /v1/model/info and "above_200k" in
-	// /public/model_hub. Check both field names.
-	const inputOver = getFirst(
-		[info, "input_cost_per_token_above_128k_tokens"],
-		[hub, "input_cost_per_token_above_200k_tokens"],
-		[hub, "input_cost_per_token_above_128k_tokens"],
-	);
-	const outputOver = getFirst(
-		[info, "output_cost_per_token_above_128k_tokens"],
-		[hub, "output_cost_per_token_above_200k_tokens"],
-		[hub, "output_cost_per_token_above_128k_tokens"],
-	);
-	if (inputOver !== null && outputOver !== null) {
-		cost.context_over_200k = {
-			input: inputOver * USD_PER_TOKEN_TO_PER_MILLION,
-			output: outputOver * USD_PER_TOKEN_TO_PER_MILLION,
-		};
+	// Prices above a context size, one tier per threshold LiteLLM reports (`*_above_<N>k_tokens`).
+	const tiers = mapCostTiers(hub, info, cost);
+	if (tiers.length > 0) {
+		cost.tiers = tiers;
 	}
 
 	return cost;
+}
+
+const TIER_KEY =
+	/^(input_cost_per_token|output_cost_per_token|cache_read_input_token_cost|cache_creation_input_token_cost)_above_(\d+)k_tokens$/;
+
+/**
+ * Context-size price tiers: LiteLLM prices requests above a threshold separately
+ * (`input_cost_per_token_above_272k_tokens`, `..._above_200k_tokens`, ...), with
+ * `<N>k` meaning N * 1000 tokens (`litellm/cost/shared/rate_keys.py`). Thresholds
+ * of 100k, 128k, 200k and 272k occur; service-tier variants (`_priority`, `_flex`,
+ * `_batches`) do not apply to normal requests and are skipped.
+ *
+ * Per threshold, a price LiteLLM does not raise keeps the next lower one: the
+ * base input/output price, and for cached tokens the base cache price, else the
+ * tier's input price. `/v1/model/info` wins over the model hub per field.
+ */
+export function mapCostTiers(
+	hub: AnyRecord,
+	info: AnyRecord,
+	base: AnyRecord,
+): Array<{ size: number; input: number; output: number; cache_read: number; cache_write: number }> {
+	const found = new Map<number, Record<string, number>>();
+	for (const source of [hub, info]) {
+		for (const [key, value] of Object.entries(source ?? {})) {
+			const match = key.match(TIER_KEY);
+			if (!match || typeof value !== "number") continue;
+			const size = Number(match[2]) * 1000;
+			const tier = found.get(size) ?? {};
+			tier[match[1]] = value * USD_PER_TOKEN_TO_PER_MILLION;
+			found.set(size, tier);
+		}
+	}
+	return [...found]
+		.sort(([a], [b]) => a - b)
+		.filter(([, tier]) => tier.input_cost_per_token !== undefined || tier.output_cost_per_token !== undefined)
+		.map(([size, tier]) => {
+			const input = tier.input_cost_per_token ?? base.input;
+			return {
+				size,
+				input,
+				output: tier.output_cost_per_token ?? base.output,
+				cache_read: tier.cache_read_input_token_cost ?? base.cache_read ?? input,
+				cache_write: tier.cache_creation_input_token_cost ?? base.cache_write ?? input,
+			};
+		});
 }
 
 /**

@@ -105,6 +105,7 @@ export class BudgetLoader {
     return {
       providerKey: resolvedKey,
       providerName: data.providerName ?? this.formatProviderName(resolvedKey),
+      ...(typeof data.baseUrl === 'string' ? { baseUrl: data.baseUrl } : {}),
       keyAlias: info.key_alias || 'Unknown',
       spend: info.spend,
       limit,

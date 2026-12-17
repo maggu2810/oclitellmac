@@ -160,3 +160,11 @@ test("Claude behind an alias gets cache breakpoints from its upstream model", ()
   expect(entry({ upstream_model: "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0" }).cache_control).toBe(true)
   expect(entry({ upstream_model: "openai/gpt-5" }).cache_control).toBeUndefined()
 })
+
+test("tiered cache prices of deployments merge to the highest", () => {
+  const merged = mergeDeployments([
+    { cache_read_input_token_cost_above_200k_tokens: 1e-6 },
+    { cache_read_input_token_cost_above_200k_tokens: 2e-6 },
+  ])
+  expect(merged.cache_read_input_token_cost_above_200k_tokens).toBe(2e-6)
+})

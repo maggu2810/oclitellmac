@@ -91,6 +91,9 @@ export const EndpointConfigSchema = z.object({
   providerKey: z.string(),
   providerName: z.string().optional(),
   enabled: z.boolean().optional().default(true),
+  // false: track only the key's budget and register no models, such as when OpenCode's built-in
+  // `litellm` provider serves the same gateway.
+  registerModels: z.boolean().optional().default(true),
   enabledCategories: z.array(CategorySchema).optional(),
   enableAllCategories: z.boolean().optional().default(false),
   providerOptions: ProviderOptionsSchema.optional(),

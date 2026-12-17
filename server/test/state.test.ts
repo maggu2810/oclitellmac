@@ -53,3 +53,11 @@ test("atomic writes leave no temp files, also under concurrency", async () => {
 test("default directories follow the XDG state path", () => {
   expect(new StateManager().getBudgetDataDir().endsWith(path.join("oclitellmac", "key-info"))).toBe(true)
 })
+
+test("budget files of providers no longer configured are removed", async () => {
+  await state.saveBudgetData("kept", { spend: 1 })
+  await state.saveBudgetData("removed", { spend: 2 })
+  await writeFile(path.join(state.getBudgetDataDir(), "notes.txt"), "x")
+  expect(await state.pruneBudgetData(new Set(["kept"]))).toEqual(["removed"])
+  expect((await readdir(state.getBudgetDataDir())).sort()).toEqual(["kept.json", "notes.txt"])
+})

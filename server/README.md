@@ -125,7 +125,8 @@ Maps LiteLLM API fields to the model entry structure:
 - `mapDisplayName(info)`: operator-set `model_info.display_name`
 - `resolveEfforts(hub, info)`: the hub's `supported_reasoning_efforts` (LiteLLM's resolution across the model group), else the `fetch.ts` fallback
 - `mapModalities(hub, info)`: Input/output modality arrays
-- `mapCost(hub, info)`: Cost fields (input, output, cache_read, cache_write, context_over_200k)
+- `mapCost(hub, info)`: Cost fields (input, output, cache_read, cache_write, tiers)
+- `mapCostTiers(hub, info, base)`: one price tier per `*_above_<N>k_tokens` threshold (N * 1000 tokens)
 - `mapLimit(hub, info)`: Token limits (context, input, output)
 - `mapVariants(hub, info)`: Reasoning-effort variants for the OpenAI-compatible and Responses routes
 - `mapThinking(hub, info)`: Thinking capabilities for the Anthropic route (`adaptive` with effort levels, or `budget`)
@@ -184,15 +185,16 @@ hubEntries + infoMap
 
 #### `budget.ts` - Budget Tracking
 - `BudgetTracker` class:
-  - `startTracking(providerKey, providerName, client)`: Fetches once, then adds the provider to the single polling timer
-  - `fetchAndStore(providerKey, providerName, client)`: One-time budget fetch
-  - `refreshForRequest(providerKey)`: Marks the provider as in use and refreshes it unless it was fetched within the last 10 seconds
+  - `startTracking(providerKey, providerName, client, gateway)`: Fetches once, then adds the provider to the single polling timer; `index.ts` calls it right after reading the config, before model discovery
+  - `fetchAndStore(providerKey, providerName, client, gateway)`: One-time budget fetch; stores the gateway as `baseUrl`
+  - `refreshForRequest(providerID, baseURL)`: Marks as in use, and refreshes unless fetched within the last 10 seconds, the tracked provider of that ID and every tracked provider on the request's gateway (such as requests through OpenCode's built-in `litellm`)
   - `stopTracking(providerKey)`: Cleanup for one provider
   - `stopAll()`: Cleanup for all providers (called from the setup cleanup)
 - `pickBudgetFields(keyInfo)`: Projection of `/key/info` onto the fields the TUI reads
 - Stores budget data to `~/.local/state/oclitellmac/key-info/<providerKey>.json`
 - Polling interval configurable via `budgetPollInterval` (default: 60s); providers not used in the last 30 minutes are polled every 10th interval
-- Includes `providerName` in budget files for TUI display
+- Includes `providerName` and the gateway (`baseUrl`) in budget files; the TUI shows a gateway's budgets for other providers on it
+- `state.ts` `pruneBudgetData(keep)` deletes budget files of endpoints no longer configured at startup
 
 **Budget File Format**:
 ```json
@@ -291,11 +293,12 @@ Only available from `/v1/model/info`:
 
 ### Extended Context Costs
 
-LiteLLM uses different field names:
-- `/v1/model/info`: `*_above_128k_tokens`
-- `/public/model_hub`: `*_above_200k_tokens`
-
-Both map to a second cost tier at 200,000 context tokens.
+LiteLLM prices long requests per threshold: `input_cost_per_token_above_<N>k_tokens`,
+`output_cost_per_token_above_<N>k_tokens`, `cache_read_input_token_cost_above_<N>k_tokens` and
+`cache_creation_input_token_cost_above_<N>k_tokens`, with thresholds of 100k, 128k, 200k and 272k
+(`<N>k` = N * 1000 tokens). Each threshold becomes an OpenCode cost tier of that size. A price
+LiteLLM does not raise keeps the next lower one; cached tokens without any cache price are priced
+as input. Service-tier variants (`_priority`, `_flex`, `_batches`) are ignored.
 
 ## Performance Considerations
 

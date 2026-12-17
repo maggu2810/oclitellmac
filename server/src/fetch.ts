@@ -135,7 +135,7 @@ export function mergeDeployments(infos: Array<Record<string, any>>): Record<stri
       merged[key] = values.length === infos.length && values.every(Boolean)
     else if (LIMIT_FIELDS.includes(key) && values.every((value) => typeof value === "number"))
       merged[key] = Math.min(...values)
-    else if (key.endsWith("_cost") || key.includes("_cost_per_"))
+    else if (/_cost(_|$)/.test(key))
       merged[key] = values.every((value) => typeof value === "number") ? Math.max(...values) : merged[key]
     else if (LIST_FIELDS.includes(key) && values.every(Array.isArray))
       merged[key] = (values[0] as unknown[]).filter((item) => values.every((list: unknown[]) => list.includes(item)))

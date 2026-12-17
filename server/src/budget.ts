@@ -1,4 +1,4 @@
-import type { KeyInfoResponse, LiteLLMClient } from "./fetch"
+import { normalizeBaseUrl, type KeyInfoResponse, type LiteLLMClient } from "./fetch"
 import type { StateManager } from "./state"
 
 export interface BudgetTrackerOptions {
@@ -14,6 +14,8 @@ export interface BudgetTrackerOptions {
 interface Tracked {
   name: string
   client: LiteLLMClient
+  /** Gateway root (normalizeBaseUrl), matched against the base URL of any provider's requests. */
+  gateway?: string
   lastFetchAt: number
   lastUsedAt: number | undefined
   inFlight: boolean
@@ -67,13 +69,15 @@ export class BudgetTracker {
   /**
    * Fetch and store budget data for a provider
    */
-  async fetchAndStore(providerKey: string, providerName: string, client: LiteLLMClient): Promise<void> {
+  async fetchAndStore(providerKey: string, providerName: string, client: LiteLLMClient, gateway?: string): Promise<void> {
     try {
       const keyInfo = await client.fetchKeyInfo()
 
       await this.stateManager.saveBudgetData(providerKey, {
         providerKey,
         providerName,
+        // Lets the sidebar show this budget for other providers on the same gateway.
+        ...(gateway ? { baseUrl: gateway } : {}),
         fetchedAt: this.now(),
         keyInfo: pickBudgetFields(keyInfo),
       })
@@ -89,30 +93,36 @@ export class BudgetTracker {
     tracked.inFlight = true
     tracked.lastFetchAt = this.now()
     try {
-      await this.fetchAndStore(providerKey, tracked.name, tracked.client)
+      await this.fetchAndStore(providerKey, tracked.name, tracked.client, tracked.gateway)
     } finally {
       tracked.inFlight = false
     }
   }
 
   /**
-   * Mark a provider as in use and refresh its budget unless it was fetched within the throttle window.
+   * A request went to `providerID` at `baseURL`. Marks as in use, and refreshes unless fetched within the throttle
+   * window, the tracked provider of that ID and every tracked provider on the same gateway: a request through
+   * another provider, such as OpenCode's built-in `litellm`, may spend on the same key.
    * Returns whether a fetch was started.
    */
-  async refreshForRequest(providerKey: string): Promise<boolean> {
-    const tracked = this.providers.get(providerKey)
-    if (!tracked) return false
+  async refreshForRequest(providerID: string, baseURL?: string): Promise<boolean> {
+    const gateway = baseURL ? normalizeBaseUrl(baseURL) : undefined
+    const matched = [...this.providers].filter(
+      ([key, tracked]) => key === providerID || (gateway !== undefined && tracked.gateway === gateway),
+    )
     const now = this.now()
-    tracked.lastUsedAt = now
-    if (tracked.inFlight || now - tracked.lastFetchAt < this.throttleMs) return false
-    await this.fetchTracked(providerKey, tracked)
-    return true
+    const due = matched.filter(([, tracked]) => {
+      tracked.lastUsedAt = now
+      return !tracked.inFlight && now - tracked.lastFetchAt >= this.throttleMs
+    })
+    await Promise.all(due.map(([key, tracked]) => this.fetchTracked(key, tracked)))
+    return due.length > 0
   }
 
   /**
    * Start tracking a provider (initial fetch now, then polling)
    */
-  startTracking(providerKey: string, providerName: string, client: LiteLLMClient): void {
+  startTracking(providerKey: string, providerName: string, client: LiteLLMClient, gateway?: string): void {
     if (this.providers.has(providerKey)) {
       this.log(`Budget tracking already active for ${providerKey}`)
       return
@@ -121,6 +131,7 @@ export class BudgetTracker {
     const tracked: Tracked = {
       name: providerName,
       client,
+      gateway,
       lastFetchAt: this.now(),
       lastUsedAt: undefined,
       inFlight: false,

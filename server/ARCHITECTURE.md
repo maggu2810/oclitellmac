@@ -111,12 +111,17 @@ Cached model entries written by an older plugin version may lack newer fields. T
 ### Budget Tracking Flow
 
 ```
+0. At startup, right after reading the config (before model discovery):
+   delete budget files of endpoints no longer configured, fetch every
+   enabled endpoint's budget (also `registerModels: false` endpoints)
+   ↓
 1. One timer (every 60s):
    fetch the providers that are due: the provider used in the last 30
    minutes every interval, all others every 10th interval
    ↓
 2. Request hook (ctx.session.hook("model.request"), primary requests only):
-   refresh the budget of that request's provider, at most once per 10 seconds
+   refresh the budget of that request's provider and of every endpoint on
+   the request's gateway (event.baseURL), at most once per 10 seconds each
    ↓
 3. Fetch /key/info:
    GET {baseUrl}/key/info
@@ -126,6 +131,7 @@ Cached model entries written by an older plugin version may lack newer fields. T
    {
      providerKey,
      providerName,
+     baseUrl,            // gateway root, matched by the TUI for other providers
      fetchedAt,
      keyInfo: { spend, max_budget, ... }
    }

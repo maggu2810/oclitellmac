@@ -70,10 +70,13 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
   const breakpoints = !responses && !special && (options.cacheBreakpoints === true || entry.cache_control === true)
   const id = entry.id as Model.ID
   const cost = entry.cost as AnyRecord | undefined
-  const tier = cost?.context_over_200k as AnyRecord | undefined
+  // `tiers` since 0.13; model lists cached by older versions carry one `context_over_200k` tier.
+  const legacy = cost?.context_over_200k as AnyRecord | undefined
+  const tiers: AnyRecord[] = Array.isArray(cost?.tiers) ? cost.tiers : legacy ? [{ size: 200_000, cache_read: cost?.cache_read, cache_write: cost?.cache_write, ...legacy }] : []
+  // Without a cache price, cached tokens are priced as input, so spending is never understated.
   const cache = (source: AnyRecord) => ({
-    read: source.cache_read ?? 0,
-    write: source.cache_write ?? 0,
+    read: source.cache_read ?? source.input,
+    write: source.cache_write ?? source.input,
   })
   const limit = entry.limit
     ? { context: entry.limit.context, input: entry.limit.input, output: entry.limit.output }
@@ -119,16 +122,12 @@ export function toModelInfo(providerKey: string, entry: AnyRecord, options: Mode
     cost: cost
       ? [
           { input: cost.input, output: cost.output, cache: cache(cost) },
-          ...(tier
-            ? [
-                {
-                  tier: { type: "context" as const, size: 200_000 },
-                  input: tier.input,
-                  output: tier.output,
-                  cache: cache(tier),
-                },
-              ]
-            : []),
+          ...tiers.map((tier) => ({
+            tier: { type: "context" as const, size: tier.size as number },
+            input: tier.input,
+            output: tier.output,
+            cache: cache(tier),
+          })),
         ]
       : [],
     status: entry.status ?? "active",

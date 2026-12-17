@@ -114,6 +114,17 @@ async function setup(ctx: Plugin.Context) {
 
   let sidebarRendered = false
 
+  // The selected provider's base URL, so a provider that is not oclitellmac's (such as OpenCode's
+  // built-in `litellm`) shows the budget tracked for the same gateway.
+  const providerBaseURL = (providerID: string | undefined): string | undefined => {
+    if (!providerID) return undefined
+    const settings = ctx.data.location.provider.list()?.find((provider) => provider.id === providerID)?.settings
+    return typeof settings?.baseURL === 'string' ? settings.baseURL : undefined
+  }
+  void ctx.data.location.provider.sync().catch((error: unknown) => {
+    logger.log('warn', `provider list unavailable: ${error instanceof Error ? error.message : String(error)}`)
+  })
+
   ctx.ui.slot({
     append: 'sidebar.content',
     render: (props) => {
@@ -128,6 +139,7 @@ async function setup(ctx: Plugin.Context) {
           loadStatus={loadStatus()}
           mode={mode()}
           providerID={ctx.ui.model.current()?.providerID}
+          gateway={providerBaseURL(ctx.ui.model.current()?.providerID)}
         />
       )
     },

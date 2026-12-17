@@ -201,3 +201,31 @@ test("failed fetches do not break polling", async () => {
   expect(calls.a).toBe(2)
   tracker.stopAll()
 })
+
+test("requests of another provider on the same gateway refresh the budget", async () => {
+  const { tracker, calls, clientFor, advance } = tracked()
+  tracker.startTracking("prod", "Prod", clientFor("prod"), "https://gw.example.com")
+  tracker.startTracking("dev", "Dev", clientFor("dev"), "https://gw.example.com")
+  tracker.startTracking("other", "Other", clientFor("other"), "https://other.example.com")
+  await flush()
+  advance(11_000)
+  // OpenCode's built-in `litellm` provider reports its request base URL with `/v1`.
+  expect(await tracker.refreshForRequest("litellm", "https://gw.example.com/v1")).toBe(true)
+  expect(calls).toEqual({ prod: 2, dev: 2, other: 1 })
+  advance(11_000)
+  expect(await tracker.refreshForRequest("anthropic", "https://api.anthropic.com/v1")).toBe(false)
+  tracker.stopAll()
+})
+
+test("the gateway is stored with the budget", async () => {
+  const saved: Array<Record<string, unknown>> = []
+  const state = { saveBudgetData: async (_key: string, data: Record<string, unknown>) => void saved.push(data) }
+  const client = { fetchKeyInfo: async () => ({ info: { spend: 1 } }) } as unknown as LiteLLMClient
+  await new BudgetTracker(state as unknown as StateManager, 60, () => {}).fetchAndStore("p", "P", client, "https://gw")
+  expect(saved[0].baseUrl).toBe("https://gw")
+})
+
+test("registerModels defaults to true", () => {
+  expect(ServerConfigSchema.parse({ endpoints: [endpoint] }).endpoints[0].registerModels).toBe(true)
+  expect(ServerConfigSchema.parse({ endpoints: [{ ...endpoint, registerModels: false }] }).endpoints[0].registerModels).toBe(false)
+})

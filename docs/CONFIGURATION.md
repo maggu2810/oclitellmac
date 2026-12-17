@@ -104,6 +104,7 @@ Each endpoint in the `endpoints` array supports the following fields:
 | `providerKey` | string | ✅ | Unique provider identifier (used in OpenCode model picker) |
 | `providerName` | string | ❌ | Display name in OpenCode UI (auto-formatted from `providerKey` if omitted) |
 | `enabled` | boolean | ❌ | Default: `true`. Whether to load this endpoint |
+| `registerModels` | boolean | ❌ | Default: `true`. `false` tracks only the key's budget and registers no models (see [`registerModels`](#registermodels-optional)) |
 | `enabledCategories` | string[] | ❌ | Non-chat model categories to enable (see [Model Category Filtering](#model-category-filtering)) |
 | `enableAllCategories` | boolean | ❌ | Default: `false`. Enable all non-chat models |
 | `anthropicModels` | string[] | ❌ | Default: `["claude-*"]`. Model ID patterns that use the Anthropic-native route (see [`anthropicModels`](#anthropicmodels-optional)) |
@@ -226,6 +227,31 @@ Set to `false` to temporarily disable an endpoint without removing it from the c
 ```json
 "enabled": false  // Endpoint ignored, models not loaded
 ```
+
+#### `registerModels` (optional)
+
+Set to `false` to track only this key's budget for the sidebar and register no models. Use it when
+OpenCode's built-in `litellm` provider serves the models of the same gateway, so they are not
+listed twice (see [OpenCode's built-in LiteLLM provider](#opencodes-built-in-litellm-provider)).
+
+```json
+{
+  "providerKey": "litellm-budget",
+  "baseUrl": "https://litellm.example.com",
+  "apiKey": "{env:LITELLM_API_KEY}",
+  "registerModels": false
+}
+```
+
+The budget shows for every provider on the same gateway:
+
+- Requests through any provider whose base URL is this endpoint's `baseUrl` (with or without
+  `/v1`) refresh the budget, as requests through the plugin's own providers do.
+- In the `current` and `masked` sidebar modes, a selected model of such a provider shows the
+  budgets of all endpoints on its gateway.
+
+The budget is that of this endpoint's `apiKey`. When the built-in provider uses another key or a
+browser sign-in, its spending is not part of it.
 
 Default: `true`
 
@@ -612,6 +638,18 @@ applies to all TUI windows. It replaces `sidebarMode` after the first change.
 
 A key without a budget limit (or a limit of 0) shows its spend and "No budget limit" instead of
 a progress bar.
+
+Budgets are fetched as soon as OpenCode starts the plugin, without waiting for model discovery,
+and then:
+
+- every `budgetPollInterval` seconds for a key used in the last 30 minutes, every tenth interval
+  for the others;
+- right after a request (at most once per 10 seconds per key) through the endpoint's provider or
+  any other provider on the same gateway, such as OpenCode's built-in `litellm`. Requests to other
+  gateways do not refresh it.
+
+Budget files of endpoints removed from the config or disabled are deleted at startup, so the
+sidebar shows no stale keys.
 
 #### `budgetUpdateDiagnostics`
 

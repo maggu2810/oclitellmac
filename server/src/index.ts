@@ -93,8 +93,6 @@ export default {
     type Loaded = {
       entry: { info: Provider.Info; models: Model.Info[] }
       upstreams: Map<string, string | undefined>
-      name: string
-      client: LiteLLMClient
     }
 
     // {env:} and {file:} references are resolved once; an endpoint whose references cannot be resolved is skipped.
@@ -113,8 +111,20 @@ export default {
       }
       const { headers, tls } = endpoint.providerOptions ?? {}
       clientOptions.set(endpoint.providerKey, { headers, tls })
-      enabledEndpoints.push(endpoint)
+      // The budget is tracked from the start, independent of model discovery, which can take a minute or fail.
+      budgetTracker.startTracking(
+        endpoint.providerKey,
+        endpoint.providerName ?? formatProviderName(endpoint.providerKey),
+        new LiteLLMClient(endpoint.baseUrl, endpoint.apiKey, timeout, { headers, tls }),
+        normalizeBaseUrl(endpoint.baseUrl),
+      )
+      if (endpoint.registerModels) enabledEndpoints.push(endpoint)
+      else log(`${endpoint.providerKey}: budget only (registerModels: false)`)
     }
+    // Budget files of endpoints no longer configured would show stale data in the sidebar.
+    await stateManager
+      .pruneBudgetData(new Set(config.endpoints.filter((endpoint) => endpoint.enabled).map((endpoint) => endpoint.providerKey)))
+      .catch((error: unknown) => log(`Failed to remove stale budget files: ${error instanceof Error ? error.message : String(error)}`))
 
     // /public/model_hub is identical for every endpoint of a gateway, so it is fetched once per base URL.
     const hubs = new Map<string, Promise<ModelHubEntry[]>>()
@@ -183,8 +193,6 @@ export default {
         )
 
       return {
-        name,
-        client,
         upstreams: new Map(selected.map((entry) => [entry.id, entry.upstream])),
         entry: {
           info: {
@@ -219,14 +227,11 @@ export default {
 
     const loaded = await mapLimit(enabledEndpoints, FETCH_CONCURRENCY, loadEndpoint)
     const entries: Array<Loaded["entry"] & { upstreams: Loaded["upstreams"] }> = []
-    enabledEndpoints.forEach((endpoint, index) => {
-      const result = loaded[index]
-      if (!result) return
-      entries.push({ ...result.entry, upstreams: result.upstreams })
-      budgetTracker.startTracking(endpoint.providerKey, result.name, result.client)
+    loaded.forEach((result) => {
+      if (result) entries.push({ ...result.entry, upstreams: result.upstreams })
     })
 
-    log(`Provider injection complete: ${entries.length}/${config.endpoints.length} endpoints`)
+    log(`Provider injection complete: ${entries.length}/${enabledEndpoints.length} endpoints`)
     entries.forEach((entry) => {
       const count = (pkg: string) => entry.models.filter((model) => model.package === pkg).length
       log(
@@ -254,7 +259,8 @@ export default {
 
     await ctx.session.hook("model.request", (event) => {
       if (event.kind !== "primary") return
-      budgetTracker.refreshForRequest(event.model.providerID).catch(() => {})
+      // Also requests of other providers on the same gateway, such as OpenCode's built-in `litellm`.
+      budgetTracker.refreshForRequest(event.model.providerID, event.baseURL).catch(() => {})
     })
 
     if (cachePrefixDiagnostics) {

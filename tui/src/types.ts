@@ -9,6 +9,8 @@
 export interface KeyInfoFile {
   providerKey: string
   providerName?: string
+  /** Gateway root without `/v1`, written by oclitellmac-server since 0.13 */
+  baseUrl?: string
   fetchedAt: number
   keyInfo: {
     key: string
@@ -35,6 +37,8 @@ export interface KeyInfoFile {
 export interface ProviderBudget {
   providerKey: string
   providerName: string
+  /** Gateway root without `/v1`, when the server recorded it */
+  baseUrl?: string
   keyAlias: string
   spend: number
   /** null when the key has no usable limit (none set, or 0) */

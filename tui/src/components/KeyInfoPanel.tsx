@@ -12,6 +12,8 @@ interface KeyInfoPanelProps {
   mode: SidebarMode
   /** Provider of the currently selected model */
   providerID: string | undefined
+  /** Base URL of that provider, to match budgets of other providers on the same gateway */
+  gateway?: string
 }
 
 /**
@@ -21,7 +23,7 @@ interface KeyInfoPanelProps {
  */
 export function KeyInfoPanel(props: KeyInfoPanelProps) {
   const theme = () => props.context.theme
-  const budgets = () => selectBudgets(props.mode, props.budgetData, props.providerID)
+  const budgets = () => selectBudgets(props.mode, props.budgetData, props.providerID, props.gateway)
 
   return (
     <Show

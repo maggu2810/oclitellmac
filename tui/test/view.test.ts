@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { BudgetData, ProviderBudget } from '../src/types'
-import { parseMode, selectBudgets, showsHeader } from '../src/view'
+import { gatewayRoot, parseMode, selectBudgets, showsHeader } from '../src/view'
 
 function budget(providerKey: string): ProviderBudget {
   return {
@@ -62,4 +62,23 @@ test('header only in all and current', () => {
   expect(showsHeader('current')).toBe(true)
   expect(showsHeader('masked')).toBe(false)
   expect(showsHeader('hidden')).toBe(false)
+})
+
+test('a provider that is not oclitellmac\'s shows the budgets of its gateway', () => {
+  const onGateway = (providerKey: string, baseUrl?: string) =>
+    ({ providerKey, providerName: providerKey, ...(baseUrl ? { baseUrl } : {}) }) as ProviderBudget
+  const data: BudgetData = {
+    prod: onGateway("prod", "https://gw.example.com"),
+    other: onGateway("other", "https://other.example.com"),
+    old: onGateway("old"),
+  }
+  expect(selectBudgets('current', data, 'litellm', 'https://gw.example.com/v1/').map((b) => b.providerKey)).toEqual([
+    'prod',
+  ])
+  expect(selectBudgets('masked', data, 'litellm', 'https://gw.example.com').map((b) => b.providerKey)).toEqual(['prod'])
+  expect(selectBudgets('current', data, 'prod', 'https://other.example.com').map((b) => b.providerKey)).toEqual([
+    'prod',
+  ])
+  expect(selectBudgets('current', data, 'anthropic', undefined)).toEqual([])
+  expect(gatewayRoot('https://gw.example.com/v1')).toBe('https://gw.example.com')
 })

@@ -179,3 +179,36 @@ test("speech, transcription and embedding models get their own type and package"
   const embed = buildModelEntry({ model_group: "text-embedding-3-large" }, {}, "embedding")
   expect(toModelInfo("p", embed, { enabled: false, media: "embedding", anthropic: false }).type).toBe("embedding")
 })
+
+test("every context price tier LiteLLM reports becomes a cost tier at its own size", () => {
+  const entry = buildModelEntry(
+    { model_group: "gpt-5.4", input_cost_per_token_above_200k_tokens: 9e-6 },
+    {
+      input_cost_per_token: 2.5e-6,
+      output_cost_per_token: 15e-6,
+      cache_read_input_token_cost: 0.25e-6,
+      input_cost_per_token_above_272k_tokens: 5e-6,
+      output_cost_per_token_above_272k_tokens: 22.5e-6,
+      cache_read_input_token_cost_above_272k_tokens: 0.5e-6,
+      input_cost_per_token_above_272k_tokens_priority: 99e-6,
+      input_cost_per_token_above_128k_tokens: 4e-6,
+    },
+    "chat",
+  )
+  const model = toModelInfo("p", entry, { enabled: true, anthropic: false })
+  expect(model.cost).toEqual([
+    // No cache-write price: priced as input.
+    { input: 2.5, output: 15, cache: { read: 0.25, write: 2.5 } },
+    { tier: { type: "context", size: 128_000 }, input: 4, output: 15, cache: { read: 0.25, write: 4 } },
+    { tier: { type: "context", size: 200_000 }, input: 9, output: 15, cache: { read: 0.25, write: 9 } },
+    { tier: { type: "context", size: 272_000 }, input: 5, output: 22.5, cache: { read: 0.5, write: 5 } },
+  ])
+})
+
+test("model lists cached by older versions keep their 200k tier", () => {
+  const cached = { id: "m", cost: { input: 3, output: 15, cache_read: 0.3, context_over_200k: { input: 6, output: 22.5 } } }
+  expect(toModelInfo("p", cached, { enabled: true, anthropic: false }).cost).toEqual([
+    { input: 3, output: 15, cache: { read: 0.3, write: 3 } },
+    { tier: { type: "context", size: 200_000 }, input: 6, output: 22.5, cache: { read: 0.3, write: 6 } },
+  ])
+})

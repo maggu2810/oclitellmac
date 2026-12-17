@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, unlink, writeFile } from "fs/promises"
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from "fs/promises"
 import path from "path"
 import { getProviderCacheDir, getBudgetDataDir } from "./paths"
 
@@ -97,6 +97,23 @@ export class StateManager {
     })
   }
   
+  /**
+   * Remove the budget files of providers not in `keep`, such as endpoints removed from the config.
+   */
+  async pruneBudgetData(keep: ReadonlySet<string>): Promise<string[]> {
+    const files = await readdir(this.budgetDataDir).catch(() => [] as string[])
+    const stale = files
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => file.slice(0, -".json".length))
+      .filter((key) => !keep.has(key))
+    await Promise.all(
+      stale.map((key) =>
+        this.withLock(`budget:${key}`, () => unlink(path.join(this.budgetDataDir, `${key}.json`)).catch(() => {})),
+      ),
+    )
+    return stale
+  }
+
   /**
    * Load budget data
    */

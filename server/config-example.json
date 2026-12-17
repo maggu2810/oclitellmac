@@ -28,6 +28,7 @@
     "enabled": "OPTIONAL: Set to false to temporarily disable this endpoint (default: true)",
     "enabledCategories": "OPTIONAL: Array of non-chat model categories to enable (default: [] = chat only). Valid: ['embedding', 'audio_speech', 'transcription', 'image_generation', 'video_generation', 'ocr', 'ranking', 'router']",
     "enableAllCategories": "OPTIONAL: Set to true to enable all non-chat models (default: false). Overrides enabledCategories.",
+    "registerModels": "OPTIONAL: Set to false to track only this key's budget and register no models, e.g. when OpenCode's built-in litellm provider serves the same gateway (default: true).",
     "providerOptions": "OPTIONAL: Provider settings. Fields: timeout, chunkTimeout, headerTimeout, encoding, setCacheKey, cacheTTL, cacheWarming (OpenCode v2.5+), headers, tls ({ cert, key, passphrase } as PEM text or {file:path}; OpenCode v2.5+). headers and tls also apply to the plugin's own requests. See CONFIGURATION.md.",
     "anthropicModels": "OPTIONAL: Model ID glob patterns using the Anthropic-native route (default: [\"claude-*\"]; [] disables). See CONFIGURATION.md.",
     "cacheBreakpointModels": "OPTIONAL: Model ID glob patterns that stay on the OpenAI-compatible route but get prompt-cache breakpoints (default: []; OpenCode v2.1+). Models whose LiteLLM supported_openai_params list cache_control, or whose upstream model contains claude, get them anyway. See CONFIGURATION.md.",
