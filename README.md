@@ -12,7 +12,7 @@ The plugin combines server and TUI functionality: the server plugin fetches mode
 
 ### Server Plugin
 - 🔗 **Zero-config, multiple endpoints** - Configure several LiteLLM proxies without editing `opencode.json`
-- 🔑 **Automatic authentication** - API keys stored in plugin config
+- 🔑 **Automatic authentication** - API keys in the plugin config, inline or as `{file:}`/`{env:}` references
 - 📊 **Model discovery** - Fetches models from LiteLLM `/public/model_hub` and `/v1/model/info`
 - 🎯 **Smart model filtering** - Disables non-chat models by default; include/exclude patterns and per-model capability fixes
 - 💾 **Smart caching** - Falls back to cached data if endpoints are unreachable

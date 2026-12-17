@@ -100,7 +100,7 @@ Each endpoint in the `endpoints` array supports the following fields:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `baseUrl` | string | ✅ | LiteLLM proxy base URL (without `/v1`) |
-| `apiKey` | string | ✅ | Bearer token for API authentication |
+| `apiKey` | string | ✅ | Bearer token for API authentication. Supports `{file:path}` and `{env:VAR}` (see [Secrets from files and environment variables](#secrets-from-files-and-environment-variables)) |
 | `providerKey` | string | ✅ | Unique provider identifier (used in OpenCode model picker) |
 | `providerName` | string | ❌ | Display name in OpenCode UI (auto-formatted from `providerKey` if omitted) |
 | `enabled` | boolean | ❌ | Default: `true`. Whether to load this endpoint |
@@ -131,9 +131,29 @@ Bearer token for authenticating with the LiteLLM proxy. This is typically a key 
 
 ```json
 "apiKey": "sk-1234567890abcdef"
+"apiKey": "{file:~/.secrets/litellm-key}"
+"apiKey": "{env:LITELLM_API_KEY}"
 ```
 
 The plugin automatically injects this key into all OpenCode requests for models from this provider.
+
+##### Secrets from files and environment variables
+
+`baseUrl`, `apiKey`, the values of `providerOptions.headers` and the `providerOptions.tls`
+fields may contain references, which follow OpenCode's own config rules:
+
+| Reference | Replaced with |
+|-----------|---------------|
+| `{file:path}` | The file's content with leading and trailing whitespace removed. A relative path is relative to the directory of `server.json`; `~/` is your home directory. |
+| `{env:VAR}` | The value of the environment variable `VAR` in the OpenCode process. |
+
+A reference can be part of a longer value, such as `"https://{env:LITELLM_HOST}"`. Other fields
+are not resolved. The plugin resolves references once at startup; restart OpenCode after changing
+a file or variable.
+
+Unlike OpenCode, which replaces a missing file or variable with an empty string, the plugin skips
+an endpoint whose references cannot be resolved and logs which reference failed (not its value) to
+`server.log`. Other endpoints still load.
 
 ##### Where the key is exposed
 
@@ -251,7 +271,7 @@ own requests to the gateway (model discovery and budget polling).
 | `cacheTTL` | string | Prompt-cache lifetime such as `"5m"` or `"1h"` (`<number>` + `ms`, `s`, `m`, `h` or `d`; OpenCode v2.2+), sent as given. Unset uses the provider default. See [Prompt cache lifetime](#prompt-cache-lifetime). |
 | `cacheWarming` | boolean \| object | Keep-alive requests that stop the prompt cache from expiring between prompts (OpenCode v2.5+). `true`, or `{ "interval": "auto" \| "<duration>", "duration": "<duration>" }` with durations such as `"4 minutes"`. Overrides OpenCode's top-level `warming` for this endpoint. Every ping is a billed request. See [Cache warming](#cache-warming). |
 | `headers` | object | Extra HTTP headers for every request to this endpoint, such as Cloudflare Access or gateway tokens. `Authorization` and `x-api-key` are rejected; the key always comes from `apiKey`. |
-| `tls` | object | Client certificate for gateways that require mutual TLS (OpenCode v2.5+): `cert` or `certFile`, `key` or `keyFile`, and an optional `passphrase`. `cert`/`key` hold PEM text, `certFile`/`keyFile` an absolute path the plugin reads at startup. An endpoint whose files cannot be read is skipped. See [Mutual TLS](#mutual-tls). |
+| `tls` | object | Client certificate for gateways that require mutual TLS (OpenCode v2.5+): `cert` and `key` as PEM text, usually `{file:path}`, and an optional `passphrase`. See [Mutual TLS](#mutual-tls). |
 
 All fields are optional and omitted from the generated provider config when
 not set.
@@ -261,13 +281,17 @@ not set.
 ```json
 "providerOptions": {
   "tls": {
-    "certFile": "/home/me/.config/oclitellmac/client.pem",
-    "keyFile": "/home/me/.config/oclitellmac/client.key"
+    "cert": "{file:client.pem}",
+    "key": "{file:client.key}",
+    "passphrase": "{env:LITELLM_KEY_PASSPHRASE}"
   }
 }
 ```
 
-The plugin reads the files once at startup; restart OpenCode after replacing them. OpenCode has
+Relative paths are relative to the directory of `server.json` (see
+[Secrets from files and environment variables](#secrets-from-files-and-environment-variables)). An
+endpoint whose certificate or key cannot be read, or is empty, is skipped. The plugin reads the
+files once at startup; restart OpenCode after replacing them. OpenCode has
 no setting for a custom CA, so the gateway's server certificate must be trusted by the system
 (or by `NODE_EXTRA_CA_CERTS`).
 

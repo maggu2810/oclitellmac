@@ -15,17 +15,14 @@ const CategorySchema = z.enum([
   "router",
 ])
 
+// PEM text; `{file:path}` reads it from a file (see resolveReferences in endpoint.ts).
 const TlsSchema = z
   .object({
-    cert: z.string().min(1).optional(),
-    certFile: z.string().min(1).optional(),
-    key: z.string().min(1).optional(),
-    keyFile: z.string().min(1).optional(),
+    cert: z.string().min(1),
+    key: z.string().min(1),
     passphrase: z.string().optional(),
   })
   .strict()
-  .refine((tls) => (tls.cert === undefined) !== (tls.certFile === undefined), "Set exactly one of cert and certFile")
-  .refine((tls) => (tls.key === undefined) !== (tls.keyFile === undefined), "Set exactly one of key and keyFile")
 
 const ModelPatternSchema = z.string().regex(/^[\w.*:/@-]+$/, "Invalid model pattern")
 
@@ -83,7 +80,7 @@ const ProviderOptionsSchema = z.object({
       "Set the key with apiKey, not headers",
     )
     .optional(),
-  // Client certificate for gateways that require mutual TLS (OpenCode v2.5+). PEM text or a file path for each part.
+  // Client certificate for gateways that require mutual TLS (OpenCode v2.5+). PEM text, usually `{file:path}`.
   tls: TlsSchema.optional(),
 })
 

@@ -23,12 +23,12 @@
   "_comments": {
     "providerKey": "Unique identifier for this provider (used as ID, auto-formatted to display name)",
     "baseUrl": "LiteLLM proxy base URL (without /v1 path)",
-    "apiKey": "Your LiteLLM API key (stored in plain text - ensure file permissions are restrictive)",
+    "apiKey": "Your LiteLLM API key. Inline text is stored in plain text (keep file permissions restrictive); use {file:path} or {env:VAR} to keep it elsewhere. baseUrl, headers values and tls fields support the same references.",
     "providerName": "OPTIONAL: Custom display name (if omitted, auto-formats providerKey: 'litellm-prod' → 'Litellm Prod')",
     "enabled": "OPTIONAL: Set to false to temporarily disable this endpoint (default: true)",
     "enabledCategories": "OPTIONAL: Array of non-chat model categories to enable (default: [] = chat only). Valid: ['embedding', 'audio_speech', 'transcription', 'image_generation', 'video_generation', 'ocr', 'ranking', 'router']",
     "enableAllCategories": "OPTIONAL: Set to true to enable all non-chat models (default: false). Overrides enabledCategories.",
-    "providerOptions": "OPTIONAL: Provider settings. Fields: timeout, chunkTimeout, headerTimeout, encoding, setCacheKey, cacheTTL, cacheWarming (OpenCode v2.5+), headers, tls ({ cert|certFile, key|keyFile, passphrase }; OpenCode v2.5+). headers and tls also apply to the plugin's own requests. See CONFIGURATION.md.",
+    "providerOptions": "OPTIONAL: Provider settings. Fields: timeout, chunkTimeout, headerTimeout, encoding, setCacheKey, cacheTTL, cacheWarming (OpenCode v2.5+), headers, tls ({ cert, key, passphrase } as PEM text or {file:path}; OpenCode v2.5+). headers and tls also apply to the plugin's own requests. See CONFIGURATION.md.",
     "anthropicModels": "OPTIONAL: Model ID glob patterns using the Anthropic-native route (default: [\"claude-*\"]; [] disables). See CONFIGURATION.md.",
     "cacheBreakpointModels": "OPTIONAL: Model ID glob patterns that stay on the OpenAI-compatible route but get prompt-cache breakpoints (default: []; OpenCode v2.1+). Models whose LiteLLM supported_openai_params list cache_control get them anyway. See CONFIGURATION.md.",
     "includeModels": "OPTIONAL: Model ID glob patterns; only matching models are registered (default: all).",
@@ -56,7 +56,7 @@
       {
         "providerKey": "litellm-prod",
         "baseUrl": "https://your-litellm-proxy.example.com",
-        "apiKey": "sk-your-api-key-here",
+        "apiKey": "{file:~/.secrets/litellm-prod-key}",
         "providerName": "Production LiteLLM",
         "enabled": true,
         "providerOptions": {
@@ -66,7 +66,7 @@
           "setCacheKey": true,
           "cacheTTL": "1h",
           "headers": { "CF-Access-Client-Id": "your-access-client-id" },
-          "tls": { "certFile": "/home/me/.config/oclitellmac/client.pem", "keyFile": "/home/me/.config/oclitellmac/client.key" }
+          "tls": { "cert": "{file:client.pem}", "key": "{file:client.key}" }
         },
         "excludeModels": ["*-canary"],
         "modelCapabilities": { "my-vision-alias": { "input": ["text", "image"] } }

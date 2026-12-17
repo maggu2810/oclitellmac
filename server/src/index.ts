@@ -7,7 +7,7 @@ import { matchesAny } from "./match"
 import { firstDivergence, summarizeRequest } from "./diagnostics"
 import { randomUUID } from "crypto"
 import { LiteLLMClient, groupByBaseUrl, normalizeBaseUrl, type ClientOptions, type ModelHubEntry } from "./fetch"
-import { readTls, mergeCapabilities, selectModels } from "./endpoint"
+import { mergeCapabilities, resolveReferences, selectModels } from "./endpoint"
 import { transformModels } from "./transform"
 import { buildBlacklist } from "./filter"
 import type { Category } from "./categorize"
@@ -84,21 +84,22 @@ export default {
     type Endpoint = (typeof config.endpoints)[number]
     type Loaded = { entry: { info: Provider.Info; models: Model.Info[] }; name: string; client: LiteLLMClient }
 
-    // Client certificates are read once; an endpoint whose files cannot be read is skipped.
+    // {env:} and {file:} references are resolved once; an endpoint whose references cannot be resolved is skipped.
+    const configDir = path.dirname(getConfigPath())
     const clientOptions = new Map<string, ClientOptions>()
     const enabledEndpoints: Endpoint[] = []
-    for (const endpoint of config.endpoints) {
-      if (!endpoint.enabled) {
-        log(`Skipping disabled endpoint: ${endpoint.providerKey}`)
+    for (const configured of config.endpoints) {
+      if (!configured.enabled) {
+        log(`Skipping disabled endpoint: ${configured.providerKey}`)
+        continue
+      }
+      const endpoint = await resolveReferences(configured, configDir).catch((error: unknown) => error as Error)
+      if (endpoint instanceof Error) {
+        log(`Skipping endpoint ${configured.providerKey}: ${endpoint.message}`)
         continue
       }
       const { headers, tls } = endpoint.providerOptions ?? {}
-      const pem = tls ? await readTls(tls).catch((error: unknown) => error as Error) : undefined
-      if (pem instanceof Error) {
-        log(`Skipping endpoint ${endpoint.providerKey}: cannot read its TLS client certificate: ${pem.message}`)
-        continue
-      }
-      clientOptions.set(endpoint.providerKey, { headers, tls: pem })
+      clientOptions.set(endpoint.providerKey, { headers, tls })
       enabledEndpoints.push(endpoint)
     }
 

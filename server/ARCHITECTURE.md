@@ -148,7 +148,7 @@ For each endpoint the plugin registers one provider and its models.
     // From endpoint.providerOptions (setCacheKey goes into compatibility below):
     // timeout, chunkTimeout, headerTimeout (milliseconds), encoding,
     // cache: { ttl, warming }                        // from providerOptions.cacheTTL / cacheWarming
-    // tls: { cert, key, passphrase }                 // PEM, read from providerOptions.tls at startup
+    // tls: { cert, key, passphrase }                 // PEM from providerOptions.tls, {file:}/{env:} resolved at startup
   },
   headers: { ... },                                   // only with providerOptions.headers
   compatibility: { supportsPromptCacheKey: true }     // only with providerOptions.setCacheKey

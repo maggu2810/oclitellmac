@@ -269,7 +269,7 @@ OpenCode/models.dev convention), not LiteLLM's raw USD-per-token value — see
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `baseUrl` | string | ✅ | LiteLLM proxy base URL (without `/v1`) |
-| `apiKey` | string | ✅ | Bearer token for API authentication |
+| `apiKey` | string | ✅ | Bearer token for API authentication; `{file:path}` / `{env:VAR}` supported |
 | `providerKey` | string | ✅ | Unique provider identifier |
 | `providerName` | string | ❌ | Display name in OpenCode UI (auto-formatted from `providerKey` if omitted) |
 | `enabled` | boolean | ❌ | Default: `true`. Whether to load this endpoint |

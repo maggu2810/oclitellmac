@@ -34,7 +34,7 @@ plugins/oclitellmac/server/src/
 ├── filter.ts          # Disabled-model selection for non-chat categories
 ├── transform.ts       # Pipeline orchestration
 ├── match.ts           # Model ID glob matching
-├── endpoint.ts        # Per-endpoint helpers: TLS files, model include/exclude, capability overrides
+├── endpoint.ts        # Per-endpoint helpers: {file:}/{env:} references, model include/exclude, capability overrides
 ├── toV2.ts            # Model entry → V2 Model.Info, per route
 ├── diagnostics.ts     # Request summaries for prompt-cache debugging
 ├── log.ts             # RotatingLog for server.log

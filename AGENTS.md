@@ -19,7 +19,7 @@ Unified plugin combining server and TUI functionality for LiteLLM integration.
 
 - Multiple LiteLLM endpoints as separate providers
 - Smart caching with fallback when endpoints unreachable
-- Automatic authentication injection (no OpenCode auth store needed)
+- Automatic authentication injection (no OpenCode auth store needed); `{file:}`/`{env:}` references for keys, URLs, headers and TLS material
 - Category filtering (non-chat models blacklisted by default)
 - Real-time budget display in sidebar
 - Cross-platform XDG path support (Linux/macOS/Windows)
