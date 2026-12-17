@@ -140,12 +140,22 @@ https://www.npmjs.com/package/oclitellmac
 Use bun's built-in versioning command:
 
 ```bash
-bun pm version minor   # or patch, major
+bun pm version minor --no-git-tag-version   # or patch, major
 ```
 
-It only edits the `version` in `package.json` and prints the new version with a `v`
-prefix (for example `v0.6.0`). It does not create a commit or a tag, so do both
-yourself. The printed value works for the commit message and the tag name.
+It edits the `version` in `package.json` and prints the new version with a `v`
+prefix (for example `v0.6.0`). The printed value works for the commit message and the tag name.
+
+Always pass `--no-git-tag-version`. Without it, bun (checked with 1.4.5) behaves like
+`npm version`:
+
+- On a clean working tree it commits `package.json` with the bare version as the message
+  (`v0.6.0`, no sign-off) and creates an annotated tag, before anything is built or published.
+  The workflow's own `git commit` then has nothing to commit, `git tag` fails because the tag
+  exists, and the development bump gets a tag too.
+- On a dirty working tree it fails with `Git working directory not clean.`
+
+`git-tag-version=false` in `.npmrc` does not change this; only the flag does.
 
 ### Version Scheme
 
@@ -161,7 +171,7 @@ git add .
 git commit -s -m "feat: add new feature"
 
 # 2. Bump to the release version (e.g. 0.5.0 -> 0.6.0), keep the printed value
-VERSION=$(bun pm version minor)
+VERSION=$(bun pm version minor --no-git-tag-version)
 
 # 3. Build the plugin
 bun run build
@@ -177,8 +187,8 @@ git add package.json
 git commit -s -m "bump $VERSION"
 git tag "$VERSION"
 
-# 7. Bump to the next development version (e.g. 0.6.0 -> 0.7.0)
-VERSION=$(bun pm version minor)
+# 7. Bump to the next development version (e.g. 0.6.0 -> 0.7.0); no tag
+VERSION=$(bun pm version minor --no-git-tag-version)
 git add package.json
 git commit -s -m "bump $VERSION"
 
@@ -187,7 +197,7 @@ git push && git push --tags
 ```
 
 Committing and tagging after the publish (step 6) keeps a failed publish from leaving a
-release commit and tag behind.
+release commit and tag behind. Only release (even minor) versions get a tag.
 
 ---
 
